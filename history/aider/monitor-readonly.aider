@@ -1,0 +1,17 @@
+/drop
+/read-only .aider.conventions.md
+/read-only monitor.py
+/read-only ai_thermal_guard.py
+/read-only util/action_policy.py
+/read-only util/alert_policy.py
+/read-only util/analyze_history.py
+/read-only util/analyze_power_segments.py
+/read-only util/check_history.py
+/read-only util/docker_stats.py
+/read-only util/gpu_stats.py
+/read-only util/ollama_control.py
+/read-only util/ollama_stats.py
+/read-only util/state_classifier.py
+/read-only util/status.py
+/read-only util/system_stats.py
+/read-only util/thermal_policy.py
