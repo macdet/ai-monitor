@@ -45,6 +45,9 @@ Type-Hints überall hinzuzufügen wäre zu umfangreich und könnte die Wartbarke
 - Sie keine externen Dependencies benötigt
 - Sie eine geringe Anzahl an Funktionen hat
 
+## Aider-Lernnotiz
+Erstens, Shell-Befehle gehören in die Shell oder werden in Aider mit `/run` oder `/test` ausgeführt. Zweitens, bei "Create new file?" oder "Allow edits to file that has not been added?" standardmäßig `N` wählen, wenn die Aktion nicht bewusst gewollt ist. Drittens, vor jeder Code-Änderung `/ls` prüfen. Erstelle keine neuen Dateien und ändere keinen Python-Code.
+
 ## Konkreter nächster Aider-Befehl
 `/drop`, `/read-only`, `/add`, `/ls`, `/code`
 
