@@ -1,0 +1,10 @@
+/drop
+/add       docs/ai-monitor-review-2026-05-04.md
+/read-only .aider.conventions.md
+/read-only monitor.py
+/read-only util/docker_stats.py
+/read-only util/gpu_stats.py
+/read-only util/ollama_control.py
+/read-only util/ollama_stats.py
+/read-only util/system_stats.py
+/read-only util/thermal_policy.py
