@@ -21,7 +21,7 @@ Konkrete Analyse des AI-Monitor Projekts mit Fokus auf strukturierte Verbesserun
 - `util/system_stats.py`: System-Statistiken, fehlende Typ-Prüfungen in Funktionen wie `cpu_percent()` und `mem_percent()`
 - `util/docker_stats.py`: Docker-Statistiken, fehlende Typ-Prüfungen in Funktionen wie `parse_percent()` und `parse_size_to_bytes()`
 
-## Konkrete Risiken mit betroffener Datei
+## Konkrekte Risiken mit betroffener Datei
 1. **`util/thermal_policy.py`**: Funktion `_safe_float()` hat keine Type-Hints, keine Typ-Prüfungen
 2. **`util/ollama_stats.py`**: Funktion `get_loaded_models()` hat allgemeine `except Exception` statt spezifischer Fehlerbehandlung
 3. **`util/gpu_stats.py`**: Funktionen `_to_float()` und `_to_int()` haben keine Typ-Prüfungen
@@ -52,3 +52,12 @@ Erstens, Shell-Befehle gehören in die Shell oder werden in Aider mit `/run` ode
 `/drop`, `/read-only`, `/add`, `/ls`, `/code`
 
 ## Konkrete Shell-Prüfbefehle
+`
+
+
+## Vorhandene Analysewerkzeuge für letzte Stunden
+Es gibt bereits zwei funktionierende Skripte zur Analyse der letzten Stunden:
+- `analyze_history.py`: Zeigt Gesamtbewertung, Maximalwerte, Dauerbereiche und letzte Messpunkte.
+- `analyze_power_segments.py`: Zeigt zusammenhängende Lastphasen mit Power, Hotspot, Spikes und Profilbewertung.
+
+Aktueller Befund: 4 Lastphasen, 0 kritisch, 0 warnend, Max Hotspot 94°C, Max Power 330W.
