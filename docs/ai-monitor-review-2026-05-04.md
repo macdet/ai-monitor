@@ -45,6 +45,13 @@ Type-Hints überall hinzuzufügen wäre zu umfangreich und könnte die Wartbarke
 - Sie keine externen Dependencies benötigt
 - Sie eine geringe Anzahl an Funktionen hat
 
+## Vorhandene Analysewerkzeuge für letzte Stunden
+Es gibt bereits zwei funktionierende Skripte zur Analyse der letzten Stunden:
+- `analyze_history.py`: Zeigt Gesamtbewertung, Maximalwerte, Dauerbereiche und letzte Messpunkte.
+- `analyze_power_segments.py`: Zeigt zusammenhängende Lastphasen mit Power, Hotspot, Spikes und Profilbewertung.
+
+Aktueller Befund: 4 Lastphasen, 0 kritisch, 0 warnend, Max Hotspot 94°C, Max Power 330W.
+
 ## Aider-Lernnotiz
 Erstens, Shell-Befehle gehören in die Shell oder werden in Aider mit `/run` oder `/test` ausgeführt. Zweitens, bei "Create new file?" oder "Allow edits to file that has not been added?" standardmäßig `N` wählen, wenn die Aktion nicht bewusst gewollt ist. Drittens, vor jeder Code-Änderung `/ls` prüfen. Erstelle keine neuen Dateien und ändere keinen Python-Code.
 
@@ -54,10 +61,3 @@ Erstens, Shell-Befehle gehören in die Shell oder werden in Aider mit `/run` ode
 ## Konkrete Shell-Prüfbefehle
 `
 
-
-## Vorhandene Analysewerkzeuge für letzte Stunden
-Es gibt bereits zwei funktionierende Skripte zur Analyse der letzten Stunden:
-- `analyze_history.py`: Zeigt Gesamtbewertung, Maximalwerte, Dauerbereiche und letzte Messpunkte.
-- `analyze_power_segments.py`: Zeigt zusammenhängende Lastphasen mit Power, Hotspot, Spikes und Profilbewertung.
-
-Aktueller Befund: 4 Lastphasen, 0 kritisch, 0 warnend, Max Hotspot 94°C, Max Power 330W.
