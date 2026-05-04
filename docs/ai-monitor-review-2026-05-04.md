@@ -50,6 +50,8 @@ Es gibt bereits zwei funktionierende Skripte zur Analyse der letzten Stunden:
 - `analyze_history.py`: Zeigt Gesamtbewertung, Maximalwerte, Dauerbereiche und letzte Messpunkte.
 - `analyze_power_segments.py`: Zeigt zusammenhängende Lastphasen mit Power, Hotspot, Spikes und Profilbewertung.
 
+Die History-Rohdaten enthalten zusätzlich CPU-Prozent, RAM-Prozent, CPU-Temperatur, Docker-Statistiken für den Ollama-Container und State-Bewertung. Hinweis: Die aktuellen Analyse-Ausgaben nutzen diese Felder noch nicht vollständig; sie fokussieren bisher vor allem GPU, VRAM, Power, Hotspot, Modellstatus und Lastphasen.
+
 Aktueller Befund: 4 Lastphasen, 0 kritisch, 0 warnend, Max Hotspot 94°C, Max Power 330W.
 
 ## Aider-Lernnotiz
