@@ -1,7 +1,7 @@
 # AI-Monitor Review 2026-05-04
 
 ## Kurzfazit
-Umfassende Analyse des AI-Monitor Projekts mit Fokus auf Struktur, Risiken und Verbesserungspotenzial. Projekt zeigt klare Modularität aber benötigt Verbesserungen in Typ-Definitionen, Fehlerbehandlung und Code-Qualität.
+Konkrete Analyse des AI-Monitor Projekts mit Fokus auf strukturierte Verbesserungspotenzial. Projekt zeigt klare Modularität aber benötigt gezielte Verbesserungen in Typ-Definitionen, Fehlerbehandlung und Code-Qualität.
 
 ## Geladene Dateien
 - `monitor.py`
@@ -12,35 +12,40 @@ Umfassende Analyse des AI-Monitor Projekts mit Fokus auf Struktur, Risiken und V
 - `util/system_stats.py`
 - `util/docker_stats.py`
 
-## Hauptstruktur
-- Hauptüberwachungsloop in `monitor.py`
-- Temperatur-Logik in `util/thermal_policy.py`
-- Ollama-API-Steuerung in `util/ollama_control.py`
-- GPU-Statistiken in `util/gpu_stats.py`
-- System-Statistiken in `util/system_stats.py`
-- Docker-Statistiken in `util/docker_stats.py`
-- Historie in `history/monitor_history.jsonl`
+## Datei-für-Datei-Bewertung
+- `monitor.py`: Hauptloop mit Datenfluss, aber fehlende Typ-Definitionen
+- `util/thermal_policy.py`: Temperatur-Logik mit Datenklassen, aber keine Type-Hints
+- `util/ollama_control.py`: Ollama-API-Steuerung, fehlende Typ-Prüfungen
+- `util/ollama_stats.py`: Modell-Statistiken, fehlende Fehlerbehandlung
+- `util/gpu_stats.py`: GPU-Statistiken, fehlende Typ-Prüfungen
+- `util/system_stats.py`: System-Statistiken, fehlende Typ-Prüfungen
+- `util/docker_stats.py`: Docker-Statistiken, fehlende Typ-Prüfungen
 
-## Risiken
-- Fehlende Typ-Definitionen in vielen Funktionen
-- Unzureichende Fehlerbehandlung mit allgemeinen `except Exception`
-- Unsichere JSON-Verarbeitung ohne Typ-Prüfungen
-- Unklare Fehlermeldungen ohne detaillierte Informationen
-- Unklare Datenflüsse zwischen Modulen
+## Konkrete Risiken mit betroffener Datei
+1. **`util/thermal_policy.py`**: Fehlende Type-Hints in Funktionen, keine Typ-Prüfungen
+2. **`util/ollama_stats.py`**: Allgemeine `except Exception` statt spezifischer Fehlerbehandlung
+3. **`util/gpu_stats.py`**: Unsichere JSON-Verarbeitung ohne Typ-Prüfungen
+4. **`monitor.py`**: Fehlende Typ-Definitionen in Hauptfunktionen
+5. **`util/system_stats.py`**: Unsichere JSON-Verarbeitung ohne Typ-Prüfungen
 
-## Konkrete Mini-Verbesserungen
-1. Hinzufügen von Type-Hints zu Funktionen in `util/thermal_policy.py`
-2. Spezifische Fehlerbehandlung statt `except Exception` in `util/ollama_stats.py`
-3. Hinzufügen von `__slots__` zu Datenklassen in `util/thermal_policy.py`
-4. Einheitliche Fehlermeldung-Struktur in `util/gpu_stats.py`
-5. Typ-Prüfungen bei JSON-Verarbeitung in `util/ollama_stats.py`
+## Mini-Verbesserungen, priorisiert nach Risiko/Nutzen
+1. **`util/thermal_policy.py`**: Hinzufügen von Type-Hints zu Funktionen
+2. **`util/ollama_stats.py`**: Spezifische Fehlerbehandlung statt `except Exception`
+3. **`util/gpu_stats.py`**: Typ-Prüfungen bei JSON-Verarbeitung
+4. **`util/system_stats.py`**: Typ-Prüfungen bei JSON-Verarbeitung
+5. **`monitor.py`**: Typ-Prüfungen bei JSON-Verarbeitung
 
 ## Empfohlene erste Änderung
 Hinzufügen von Type-Hints zu Funktionen in `util/thermal_policy.py` als risikolose Verbesserung zur Verbesserung der Code-Qualität.
 
-## Offene Fragen
-- Sollte die Fehlerbehandlung in `util/ollama_stats.py` spezifischer werden?
-- Können die Datenklassen in `util/thermal_policy.py` mit `__slots__` optimiert werden?
+## Warum nicht "Type-Hints überall" als erster Schritt
+Type-Hints überall hinzuzufügen wäre zu umfangreich und könnte die Wartbarkeit beeinträchtigen. Der Fokus auf `util/thermal_policy.py` ist sinnvoll, da:
+- Die Datei Datenklassen mit `__slots__` enthält
+- Sie eine klare Struktur hat
+- Sie keine externen Dependencies benötigt
+- Sie eine geringe Anzahl an Funktionen hat
 
-## Nächster Aider-Befehl
-`aider docs/ai-monitor-review-2026-05-04.md`
+## Konkreter nächster Aider-Befehl
+`aider util/thermal_policy.py --edit`
+
+## Konkrete Shell-Prüfbefehle
