@@ -63,7 +63,7 @@ def fmt_duration(seconds: float) -> str:
 def fmt_float(value: float | None, digits: int = 1) -> str:
     if value is None:
         return "-"
-    return f"{value:.{digits}f"
+    return f"{value:.{digits}f}"
 
 
 def clean_numbers(values: list[Any]) -> list[float]:
