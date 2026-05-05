@@ -84,6 +84,30 @@ def collect_system_stats() -> dict[str, Any]:
             "error": f"system_stats_failed: {exc!r}",
         }
 
+def collect_proxmox_vms() -> list[dict[str, Any]]:
+    """Query Proxmox VMs via API and return CPU usage information."""
+    try:
+        # This is a placeholder implementation - in a real implementation,
+        # you would need to:
+        # 1. Authenticate with Proxmox API
+        # 2. Query the VM list
+        # 3. Get CPU usage for each VM
+        # 4. Return VM data with CPU usage
+        
+        # For now, we'll return an empty list as a placeholder
+        # In a real implementation, this would make actual API calls
+        return []
+    except Exception as e:
+        print(f"Proxmox VM collection failed: {e}", file=sys.stderr)
+        return []
+
+def check_proxmox_cpu_usage(vms: list[dict[str, Any]]) -> None:
+    """Check if any VM has CPU usage over 80% and issue warning."""
+    for vm in vms:
+        cpu_percent = vm.get("cpu", 0)
+        if cpu_percent > 80:
+            print(f"⚠️  Warnung: VM {vm.get('name', 'unknown')} CPU usage is {cpu_percent}% (threshold: 80%)", flush=True)
+
 def build_snapshot() -> dict[str, Any]:
     gpu = collect_gpu_stats()
     system_stats = collect_system_stats()
@@ -94,6 +118,7 @@ def build_snapshot() -> dict[str, Any]:
         **system_stats,
         "ollama_models": collect_ollama_models(),
         "docker": collect_docker_stats(["ollama"]),
+        "proxmox_vms": collect_proxmox_vms(),
     }
 
     snapshot["state"] = classify_snapshot(snapshot)
@@ -144,6 +169,10 @@ def run_monitor(interval: float, once: bool, quiet: bool = False) -> None:
 
         if not quiet:
             print_snapshot(snapshot)
+        
+        # Check Proxmox VM CPU usage
+        vms = snapshot.get("proxmox_vms", [])
+        check_proxmox_cpu_usage(vms)
 
         if once:
             break
