@@ -96,7 +96,7 @@ def maximum(values: list[Any]) -> float | None:
 def load_rows(path: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
-    with open(path, "r", encoding="utf-8") -> None:
+    with open(path, "r", encoding="utf-8") as handle:
         for line_no, line in enumerate(handle, 1):
             line = line.strip()
             if not line:
