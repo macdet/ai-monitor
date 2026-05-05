@@ -96,7 +96,7 @@ def maximum(values: list[Any]) -> float | None:
 def load_rows(path: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, "r", encoding="utf-8") -> None:
         for line_no, line in enumerate(handle, 1):
             line = line.strip()
             if not line:
@@ -380,41 +380,30 @@ def print_table(summaries: list[dict[str, Any]]) -> None:
         )
 
 
-def print_details(summaries: list[dict[str, Any]]) -> None:
+def print_compact_table(summaries: list[dict[str, Any]]) -> None:
+    print("AI Monitor Lastphasen Analyse (Kompakt)")
+    print("=============================")
     print()
-    print("Details")
-    print("=======")
+
+    if not summaries:
+        print("Keine Lastphasen gefunden.")
+        return
+
+    print(
+        "ID | Dauer   | Profil | Power max | Hotspot max"
+    )
+    print(
+        "---|----------|----------|-------------|-------------"
+    )
 
     for item in summaries:
-        print()
-        print(f"== Lastphase {item['id']} ==")
-        print(f"Start:           {item['start']}")
-        print(f"Ende:            {item['end']}")
-        print(f"Dauer:           {item['duration']}")
-        print(f"Samples:         {item['samples']}")
-        print(f"Modell:          {item['model']}")
-        print(f"Profil:          {item['profile_guess']}")
-        print()
-        print(f"Power avg:       {fmt_float(item['power_avg'])}W")
-        print(f"Power p50:       {fmt_float(item['power_p50'])}W")
-        print(f"Power p75:       {fmt_float(item['power_p75'])}W")
-        print(f"Power p95:       {fmt_float(item['power_p95'])}W")
-        print(f"Power max:       {fmt_float(item['power_max'])}W")
-        print(f"Power >={int(POWER_SPIKE_W)}W:   {item['power_spikes']} Messpunkte")
-        print()
-        print(f"Edge max:        {fmt_float(item['edge_max'])}°C")
-        print(f"Hotspot avg:     {fmt_float(item['hotspot_avg'])}°C")
-        print(f"Hotspot max:     {fmt_float(item['hotspot_max'])}°C")
-        print(f"Hotspot >=80°C:  {fmt_duration(item['hotspot_80s'])}")
-        print(f"Hotspot >=88°C:  {fmt_duration(item['hotspot_88s'])}")
-        print(f"Hotspot >=95°C:  {fmt_duration(item['hotspot_95s'])}")
-        print()
-        print(f"Memory max:      {fmt_float(item['memory_max'])}°C")
-        print(f"Memory >=80°C:   {fmt_duration(item['memory_80s'])}")
-        print(f"Memory >=88°C:   {fmt_duration(item['memory_88s'])}")
-        print()
-        print(f"GPU Use max:     {fmt_float(item['gpu_use_max'])}%")
-        print(f"VRAM max:        {fmt_float(item['vram_max'])}%")
+        print(
+            f"{item['id']:2d} | "
+            f"{item['duration']:<7} | "
+            f"{item['profile_guess']:<10} | "
+            f"{fmt_float(item['power_max'])} W | "
+            f"{fmt_float(item['hotspot_max'])} C"
+        )
 
 
 def print_summary(summaries: list[dict[str, Any]]) -> None:
@@ -438,16 +427,32 @@ def print_summary(summaries: list[dict[str, Any]]) -> None:
     print("=========")
     print(f"Lastphasen gesamt:       {len(summaries)}")
     print(f"Thermisch kritisch:      {len(critical)}")
-    print(f"Thermisch warnend:       {len(warning)}")
-    print(f"Ohne Hotspot >=88°C:     {len(stable)}")
+    print(f"Thermisch warnend:     {len(warning)}")
+    print(f"Ohne Hotspot >=88°C:  {len(stable)}")
 
     if critical:
         ids = ", ".join(str(item["id"]) for item in critical)
-        print(f"Kritische IDs:           {ids}")
+        print(f"Kritische IDs:          {ids}")
 
     if warning:
         ids = ", ".join(str(item["id"]) for item in warning)
         print(f"Warnende IDs:            {ids}")
+
+
+def print_profile_summary(summaries: list[dict[str, Any]]) -> None:
+    if not summaries:
+        return
+
+    profile_counts: dict[str, int] = {}
+    for item in summaries:
+        profile = item["profile_guess"]
+        profile_counts[profile] = profile_counts.get(profile, 0) + 1
+
+    print()
+    print("Profilverteilung")
+    print("=================")
+    for profile, count in profile_counts.items():
+        print(f"{profile}: {count}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -474,15 +479,33 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
-        "--details",
+        "--compact",
         action="store_true",
-        help="Zusätzlich Detailausgabe pro Lastphase anzeigen",
+        help="Kompakte Ausgabe",
     )
 
     parser.add_argument(
-        "--no-summary",
+        "--latest",
         action="store_true",
-        help="Kurzfazit unterdrücken",
+        help="Nur das letzte Segment anzeigen",
+    )
+
+    parser.add_argument(
+        "--since",
+        type=float,
+        help="Nur Segmente ab diesem Unix-Timestamp anzeigen",
+    )
+
+    parser.add_argument(
+        "--only",
+        choices=["warning", "critical"],
+        help="Nur Segmente mit spezifischer thermischer Kategorie anzeigen",
+    )
+
+    parser.add_argument(
+        "--profile-summary",
+        action="store_true",
+        help="Profilverteilung der Segmente anzeigen",
     )
 
     return parser.parse_args()
@@ -500,6 +523,9 @@ def main() -> int:
         cutoff = time.time() - args.minutes * 60
         rows = [row for row in rows if row["timestamp"] >= cutoff]
 
+    if args.since is not None:
+        rows = [row for row in rows if row["timestamp"] >= args.since]
+
     if not rows:
         print("Keine Messpunkte im gewählten Zeitraum gefunden.")
         return 1
@@ -510,13 +536,28 @@ def main() -> int:
         for index, segment in enumerate(segments, 1)
     ]
 
-    print_table(summaries)
+    if args.only == "warning":
+        summaries = [item for item in summaries if item["hotspot_88s"] >= 60]
+    elif args.only == "critical":
+        summaries = [item for item in summaries if item["hotspot_95s"] > 0]
+
+    if args.latest:
+        if summaries:
+            summaries = [summaries[-1]]
+        else:
+            print("Keine Segmente zum Anzeigen.")
+            return 1
+
+    if args.compact:
+        print_compact_table(summaries)
+    else:
+        print_table(summaries)
 
     if not args.no_summary:
         print_summary(summaries)
 
-    if args.details:
-        print_details(summaries)
+    if args.profile_summary:
+        print_profile_summary(summaries)
 
     return 0
 
