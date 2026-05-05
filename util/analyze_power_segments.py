@@ -75,7 +75,7 @@ def percentile(values: list[Any], p: float) -> float | None:
     if not clean:
         return None
 
-    index = int((len(clean) - 1) * p / 100)
+    index = int((len(clean) - 1) * p / 100
     return clean[index]
 
 
@@ -179,9 +179,9 @@ def is_active(row: dict[str, Any]) -> bool:
 
 
 def split_segments(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    segments: list[list[dict[str, Any]] = []
+    segments: list[list[dict[str, Any]]] = []
 
-    current: list[dict[str, Any]] = []
+    current: list[dict[str, Any]]] = []
     last_active_ts: float | None = None
 
     for row in rows:
