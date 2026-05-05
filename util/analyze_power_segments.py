@@ -528,6 +528,48 @@ def print_detail(summaries: list[dict[str, Any]], detail_id: int) -> None:
     print()
 
 
+def print_critical_report(summaries: list[dict[str, Any]]) -> None:
+    """Print critical report grouped by model."""
+    # Filter for critical segments
+    critical_segments = [item for item in summaries if item["hotspot_95s"] > 0]
+    
+    if not critical_segments:
+        print("Keine thermisch kritischen Segmente gefunden.")
+        return
+
+    # Group by model
+    model_groups: dict[str, list[dict[str, Any]]] = {}
+    for segment in critical_segments:
+        model = segment["model"] or "unbekannt"
+        if model not in model_groups:
+            model_groups[model] = []
+        model_groups[model].append(segment)
+
+    print("Kritische Segmente nach Modell")
+    print("================================")
+    print()
+
+    for model, segments in model_groups.items():
+        print(f"Modell: {model}")
+        print(f"  Segment-IDs: {', '.join(str(s['id']) for s in segments)}")
+        print(f"  Anzahl: {len(segments)}")
+        
+        total_duration = sum(s['duration_seconds'] for s in segments)
+        total_hotspot_95s = sum(s['hotspot_95s'] for s in segments)
+        max_hotspot = max(s['hotspot_max'] for s in segments)
+        max_power = max(s['power_max'] for s in segments)
+        max_vram = max(s['vram_max'] for s in segments)
+        max_gpu_use = max(s['gpu_use_max'] for s in segments)
+        
+        print(f"  Gesamtdauer: {fmt_duration(total_duration)}")
+        print(f"  Gesamt >=95°C: {fmt_duration(total_hotspot_95s)}")
+        print(f"  Maximaler Hotspot: {fmt_float(max_hotspot)} °C")
+        print(f"  Maximaler Power: {fmt_float(max_power)} W")
+        print(f"  Maximaler VRAM: {fmt_float(max_vram)} %")
+        print(f"  Maximaler GPU-Use: {fmt_float(max_gpu_use)} %")
+        print()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Analysiert AI-Monitor-History nach getrennten Lastphasen"
@@ -586,6 +628,12 @@ def parse_args() -> argparse.Namespace:
         help="Detailansicht für angegebene Segment-ID",
     )
 
+    parser.add_argument(
+        "--critical-report",
+        action="store_true",
+        help="Kritische Segmente nach Modell gruppieren",
+    )
+
     return parser.parse_args()
 
 
@@ -629,6 +677,10 @@ def main() -> int:
 
     if args.detail is not None:
         print_detail(summaries, args.detail)
+        return 0
+
+    if args.critical_report:
+        print_critical_report(summaries)
         return 0
 
     if args.compact:
