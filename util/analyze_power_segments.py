@@ -93,6 +93,19 @@ def maximum(values: list[Any]) -> float | None:
     return max(clean)
 
 
+def parse_datetime(value: str) -> float:
+    """Parses a datetime string in ISO format or YYYY-MM-DD format."""
+    try:
+        # Try to parse as ISO format
+        return datetime.fromisoformat(value).timestamp()
+    except ValueError:
+        # Try to parse as YYYY-MM-DD format
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").timestamp()
+        except ValueError:
+            raise ValueError(f"Ungültiges Datumsformat: {value}")
+
+
 def load_rows(path: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
@@ -416,6 +429,11 @@ def print_summary(summaries: list[dict[str, Any]]) -> None:
         for item in summaries
         if item["hotspot_95s"] == 0 and item["hotspot_88s"] >= 60
     ]
+    short_88 = [
+        item
+        for item in summaries
+        if item["hotspot_95s"] == 0 and item["hotspot_88s"] > 0 and item["hotspot_88s"] < 60
+    ]
     stable = [
         item
         for item in summaries
@@ -428,7 +446,8 @@ def print_summary(summaries: list[dict[str, Any]]) -> None:
     print(f"Lastphasen gesamt:       {len(summaries)}")
     print(f"Thermisch kritisch:      {len(critical)}")
     print(f"Thermisch warnend:     {len(warning)}")
-    print(f"Ohne Hotspot >=88°C:  {len(stable)}")
+    print(f"Kurzzeitig >=88°C:  {len(short_88)}")
+    print(f"Unauffällig <88°C:  {len(stable)}")
 
     if critical:
         ids = ", ".join(str(item["id"]) for item in critical)
@@ -437,6 +456,10 @@ def print_summary(summaries: list[dict[str, Any]]) -> None:
     if warning:
         ids = ", ".join(str(item["id"]) for item in warning)
         print(f"Warnende IDs:            {ids}")
+
+    if short_88:
+        ids = ", ".join(str(item["id"]) for item in short_88)
+        print(f"Kurzzeitige IDs:         {ids}")
 
 
 def print_profile_summary(summaries: list[dict[str, Any]]) -> None:
@@ -492,8 +515,7 @@ def parse_args() -> argparse.Namespace:
 
     parser.add_argument(
         "--since",
-        type=float,
-        help="Nur Segmente ab diesem Unix-Timestamp anzeigen",
+        help="Nur Segmente ab diesem Datum (YYYY-MM-DD oder ISO-Datetime) analysieren",
     )
 
     parser.add_argument(
@@ -524,7 +546,8 @@ def main() -> int:
         rows = [row for row in rows if row["timestamp"] >= cutoff]
 
     if args.since is not None:
-        rows = [row for row in rows if row["timestamp"] >= args.since]
+        since_ts = parse_datetime(args.since)
+        rows = [row for row in rows if row["timestamp"] >= since_ts]
 
     if not rows:
         print("Keine Messpunkte im gewählten Zeitraum gefunden.")
