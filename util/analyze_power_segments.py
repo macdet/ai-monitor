@@ -553,8 +553,7 @@ def main() -> int:
     else:
         print_table(summaries)
 
-    if not args.no_summary:
-        print_summary(summaries)
+    print_summary(summaries)
 
     if args.profile_summary:
         print_profile_summary(summaries)
