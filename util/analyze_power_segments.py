@@ -179,7 +179,7 @@ def is_active(row: dict[str, Any]) -> bool:
 
 
 def split_segments(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    segments: list[list[dict[str, Any]]] = []
+    segments: list[list[dict[str, Any]] = []
 
     current: list[dict[str, Any]] = []
     last_active_ts: float | None = None
@@ -478,6 +478,56 @@ def print_profile_summary(summaries: list[dict[str, Any]]) -> None:
         print(f"{profile}: {count}")
 
 
+def print_detail(summaries: list[dict[str, Any]], detail_id: int) -> None:
+    """Print detailed view for a specific segment ID."""
+    segment = next((s for s in summaries if s["id"] == detail_id), None)
+    if not segment:
+        print(f"Segment ID {detail_id} nicht gefunden.")
+        return
+
+    print(f"Segment ID {detail_id} - Detailansicht")
+    print("==============================")
+    print()
+
+    print(f"Start:           {segment['start']}")
+    print(f"Dauer:             {segment['duration']}")
+    print(f"Samples:           {segment['samples']}")
+    print(f"Profil:              {segment['profile_guess']}")
+    print()
+
+    print("Power:")
+    print(f"  avg:               {fmt_float(segment['power_avg'])} W")
+    print(f"  p75:               {fmt_float(segment['power_p75'])} W")
+    print(f"  p95:               {fmt_float(segment['power_p95'])} W")
+    print(f"  max:               {fmt_float(segment['power_max'])} W")
+    print()
+
+    print("Hotspot:")
+    print(f"  avg:               {fmt_float(segment['hotspot_avg'])} °C")
+    print(f"  max:               {fmt_float(segment['hotspot_max'])} °C")
+    print()
+
+    print("Zeiten:")
+    print(f"  >=88°C:            {fmt_duration(segment['hotspot_88s'])}")
+    print(f"  >=95°C:            {fmt_duration(segment['hotspot_95s'])}")
+    print()
+
+    print(f"Spikes:              {segment['power_spikes']}")
+    print()
+
+    print("Modell:")
+    print(f"  Name:              {segment['model']}")
+    print()
+
+    # Try to get context and VRAM info from the first row of the segment
+    # This is a bit of a hack, but we don't have a direct way to get this info
+    # from the segment itself
+    print("Zusätzliche Informationen:")
+    print(f"  VRAM max:          {fmt_float(segment['vram_max'])} %")
+    print(f"  GPU-Use max:         {fmt_float(segment['gpu_use_max'])} %")
+    print()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Analysiert AI-Monitor-History nach getrennten Lastphasen"
@@ -530,6 +580,12 @@ def parse_args() -> argparse.Namespace:
         help="Profilverteilung der Segmente anzeigen",
     )
 
+    parser.add_argument(
+        "--detail",
+        type=int,
+        help="Detailansicht für angegebene Segment-ID",
+    )
+
     return parser.parse_args()
 
 
@@ -570,6 +626,10 @@ def main() -> int:
         else:
             print("Keine Segmente zum Anzeigen.")
             return 1
+
+    if args.detail is not None:
+        print_detail(summaries, args.detail)
+        return 0
 
     if args.compact:
         print_compact_table(summaries)
