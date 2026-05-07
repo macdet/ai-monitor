@@ -206,7 +206,7 @@ def read_gpu_sysfs() -> GpuStats:
     return stats
 
 
-def ollama_json(path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 3.0) -> Dict[str, Any]:
+def ollama_json(path: str, payload: Optional[Dict[str, Any]]] = None, timeout: float = 3.0) -> Dict[str, Any]:
     url = f"http://127.0.0.1:11434{path}"
     data = None
     headers = {"Content-Type": "application/json"}
@@ -520,30 +520,29 @@ def print_report(gpu: GpuStats, models: List[OllamaModel], decision: Decision, a
         print("\nDRY-RUN aktiv: Es wurden keine destruktiven Aktionen ausgeführt.")
 
 
+def send_ntfy_alerts(alerts: list[str]) -> bool:
+    """Importiere send_ntfy_alerts aus util.alerts."""
+    from util.alerts import send_ntfy_alerts as send_alerts
+    return send_alerts(alerts)
+
+
 def maybe_notify_ntfy(decision: Decision, gpu: GpuStats, args: argparse.Namespace) -> None:
-    if not args.ntfy_url or not decision.should_warn:
+    """Verwende den zentralen ntfy-Sender."""
+    if not decision.should_warn:
         return
 
-    title = f"AI Monitor: {decision.state}"
     msg = (
         f"{decision.reason}\n"
         f"hotspot={fmt_temp(gpu.hotspot_c)} mem={fmt_temp(gpu.mem_c)} "
         f"power={fmt_w(gpu.power_w)} load={decision.load_state}"
     )
+
     if args.dry_run:
-        print(f"DRY-RUN: würde ntfy senden: {title} / {msg}")
+        print(f"DRY-RUN: würde ntfy senden: {msg}")
         return
 
-    try:
-        req = urllib.request.Request(
-            args.ntfy_url,
-            data=msg.encode("utf-8"),
-            headers={"Title": title, "Priority": "urgent" if decision.state in ("HARD_THROTTLE", "EMERGENCY") else "default"},
-            method="POST",
-        )
-        urllib.request.urlopen(req, timeout=3).read()
-    except Exception as exc:
-        print(f"WARN: ntfy fehlgeschlagen: {exc}", file=sys.stderr)
+    # Verwende den zentralen ntfy-Sender
+    send_ntfy_alerts([msg])
 
 
 def run_once(args: argparse.Namespace) -> None:
