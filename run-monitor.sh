@@ -17,6 +17,6 @@ fi
 echo "Starting AI Monitor..."
 
 # Führe das Monitor-Skript aus
-python3 monitor.py
+python3 monitor.py  --interval 20 --quiet
 
 echo "AI Monitor finished."
