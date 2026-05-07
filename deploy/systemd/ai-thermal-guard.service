@@ -1,0 +1,20 @@
+[Unit]
+Description=AI Thermal Guard for Ollama GPU workload
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=macdet
+Group=macdet
+WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor
+Environment=PYTHONUNBUFFERED=1
+Environment=LC_ALL=C
+Environment=LANG=C
+ExecStart=/usr/bin/bash -lc 'set -a; . /mnt/ai-bulk/projects/ai-monitor/.env; set +a; exec /mnt/ai-bulk/projects/ai-monitor/.venv/bin/python /mnt/ai-bulk/projects/ai-monitor/ai_thermal_guard.py --interval 10'
+Restart=always
+RestartSec=5
+SyslogIdentifier=ai-thermal-guard
+
+[Install]
+WantedBy=multi-user.target
