@@ -40,6 +40,17 @@ MEMORY_WARN_C = 88.0
 POWER_SPIKE_W = 330.0
 
 
+# === Schwellenwerte für Profil-Entscheidung ===
+# 292W: Grenze für 300W-Kandidaten
+# 260W: Grenze für 285W-Kandidaten
+# 220W: Grenze für Teillast
+# 330W: Grenze für Default/uncapped
+POWER_THRESHOLD_300W = 292.0
+POWER_THRESHOLD_285W = 260.0
+POWER_THRESHOLD_TEILLAST = 220.0
+POWER_THRESHOLD_DEFAULT = 330.0
+
+
 def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -246,7 +257,7 @@ def guess_profile(
 
     Wichtig:
     - p95/max zeigen Spikes.
-    - avg/p75 zeigen eher die nachhaltige Last.
+    - avg/p75/p95 zeigen eher die nachhaltige Last.
     - Thermik wird separat stark gewichtet.
     """
 
@@ -264,27 +275,33 @@ def guess_profile(
     if sustained is None:
         return "unklar"
 
-    has_spikes = spike_count > 0
+    # === Profil-Entscheidung basierend auf p75 und p95 ===
+    # Wenn p75 im 285W-Bereich liegt aber p95 >= 310W, dann "285W mit regelmäßigen Spikes über 300W"
+    if (POWER_THRESHOLD_285W <= sustained < POWER_THRESHOLD_300W and 
+        power_p95 is not None and 
+        power_p95 >= 310.0):
+        return "285W mit regelmäßigen Spikes über 300W"
 
-    if sustained >= 330:
+    # === Standard-Profilschätzung ===
+    if sustained >= POWER_THRESHOLD_DEFAULT:
         return "Default/uncapped"
 
-    if 292 <= sustained < 330:
-        if has_spikes:
+    if POWER_THRESHOLD_300W <= sustained < POWER_THRESHOLD_DEFAULT:
+        if power_p95 is not None and power_p95 >= 310.0:
             return "300W-Kandidat mit Spikes"
         return "300W-Kandidat"
 
-    if 260 <= sustained < 292:
-        if has_spikes:
+    if POWER_THRESHOLD_285W <= sustained < POWER_THRESHOLD_300W:
+        if power_p95 is not None and power_p95 >= 310.0:
             return "285W-Kandidat mit Spikes"
         return "285W-Kandidat"
 
-    if 220 <= sustained < 260:
-        if has_spikes:
+    if POWER_THRESHOLD_TEILLAST <= sustained < POWER_THRESHOLD_285W:
+        if power_p95 is not None and power_p95 >= 310.0:
             return "unter 285W / Teillast mit Spikes"
         return "unter 285W / Teillast"
 
-    if sustained < 220:
+    if sustained < POWER_THRESHOLD_TEILLAST:
         return "kurze/unklare Teillast"
 
     return "unklar"
@@ -480,7 +497,7 @@ def print_profile_summary(summaries: list[dict[str, Any]]) -> None:
 
 def print_detail(summaries: list[dict[str, Any]], detail_id: int) -> None:
     """Print detailed view for a specific segment ID."""
-    segment = next((s for s in summaries if s["id"] == detail_id), None)
+    segment = next((s for s in summaries if s["id"] == detail_id)), None)
     if not segment:
         print(f"Segment ID {detail_id} nicht gefunden.")
         return
