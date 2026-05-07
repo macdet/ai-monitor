@@ -6,9 +6,8 @@ import json
 import signal
 import sys
 import time
-import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 try:
     import psutil
@@ -19,15 +18,7 @@ except ImportError:
 from util.gpu_stats import collect_gpu_stats
 from util.docker_stats import collect_docker_stats
 from util.state_classifier import classify_snapshot
-from util.ollama_control import (
-    get_loaded_ollama_models,
-    unload_ollama_model,
-    unload_current_ollama_model,
-)
-from util.power_control import adjust_gpu_power
-from util.policy_engine import check_policies
 from util.action_dispatcher import execute_actions
-from util.state_manager import update_system_state
 from util.proxmox_control import query_proxmox_vms, manage_proxmox_vms
 
 
