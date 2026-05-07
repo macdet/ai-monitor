@@ -95,7 +95,6 @@ def collect_proxmox_vms() -> list[dict[str, Any]]:
         # 4. Return VM data with CPU usage
         
         # For now, we'll return an empty list as a placeholder
-        # In a real implementation, this would make actual API calls
         return []
     except Exception as e:
         print(f"Proxmox VM collection failed: {e}", file=sys.stderr)
@@ -162,6 +161,25 @@ def print_snapshot(snapshot: dict[str, Any]) -> None:
     )
 
 
+def get_next_interval(snapshot: dict[str, Any], default_interval: float) -> float:
+    """
+    Gibt basierend auf dem Zustand des Snapshots ein adaptives Intervall zurück.
+    """
+    state_label = snapshot.get("state", {}).get("label")
+    if not state_label:
+        return default_interval
+
+    # Mapping der Zustände auf Intervalle
+    interval_map = {
+        "thermal_warning": 2.0,
+        "active_inference_warm": 3.0,
+        "active_inference": 5.0,
+        "model_loaded_idle_cooling": 10.0,
+    }
+
+    return interval_map.get(state_label, default_interval)
+
+
 def run_monitor(interval: float, once: bool, quiet: bool = False) -> None:
     while RUNNING:
         snapshot = build_snapshot()
@@ -177,7 +195,9 @@ def run_monitor(interval: float, once: bool, quiet: bool = False) -> None:
         if once:
             break
 
-        time.sleep(interval)
+        # Adaptive Sleep-Zeit basierend auf dem Zustand
+        adaptive_interval = get_next_interval(snapshot, interval)
+        time.sleep(adaptive_interval)
 
         
 def parse_args() -> argparse.Namespace:
