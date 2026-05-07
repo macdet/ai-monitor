@@ -206,7 +206,7 @@ def read_gpu_sysfs() -> GpuStats:
     return stats
 
 
-def ollama_json(path: str, payload: Optional[Dict[str, Any]]] = None, timeout: float = 3.0) -> Dict[str, Any]:
+def ollama_json(path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 3.0) -> Dict[str, Any]:
     url = f"http://127.0.0.1:11434{path}"
     data = None
     headers = {"Content-Type": "application/json"}
