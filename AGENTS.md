@@ -36,3 +36,22 @@ python monitor.py
 
 - Bash-Befehle nur vorschlagen oder ausführen, wenn sie zur Aufgabe passen.
 - Riskante Änderungen klar benennen.
+
+
+## Technischer Kontext
+
+- Python 3.12, uv, systemd-Service; kein Docker-Service für den Monitor selbst.
+- Zielsystem: ai-debian / AI-VM mit RX 7900 XTX und ROCm.
+- Projektpfad: `/mnt/ai-bulk/projects/ai-monitor`.
+- ntfy wird über `.env` und `util.alerts.py` genutzt; Auth über `NTFY_TOKEN`.
+- Bei `rocm-smi`/`amd-smi`-Ausgaben auf stabile, maschinenlesbare Ausgabe achten; falls nötig `LC_ALL=C LANG=C` setzen.
+
+## Zusätzliche Constraints
+
+- Keine neuen Dependencies ohne explizite Freigabe.
+- Tests bevorzugt über `uv run pytest`.
+- Monitoring-, Guard- und Analyse-Rollen getrennt halten:
+  - `monitor.py` sammelt und schreibt History.
+  - `ai_thermal_guard.py` warnt/schützt als separater Guard.
+  - `util.alerts.py` ist der zentrale ntfy-Transport.
+  - Analyse bleibt in separaten Tools wie `util/analyze_power_segments.py`.
