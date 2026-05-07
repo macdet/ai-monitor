@@ -312,6 +312,17 @@ def get_load_state(gpu: GpuStats) -> str:
     return "idle"
 
 
+def should_print_report(decision: Decision, gpu: GpuStats, args: argparse.Namespace) -> bool:
+    """
+    Bestimmt, ob der Bericht ausgegeben werden soll.
+    Nur bei Zustandswechseln, Warnungen, Fehlern oder Aktionen.
+    """
+    # Im Dauerbetrieb bei OK/idle nicht alle 10 Sekunden ausgeben
+    if decision.state == "OK" and decision.load_state == "idle":
+        return False
+    return True
+
+
 def decide(gpu: GpuStats, state: Dict[str, Any], args: argparse.Namespace, ts: float) -> Decision:
     if not gpu.ok:
         return Decision("UNKNOWN", "unknown", "none", gpu.error or "GPU-Daten nicht verfügbar", should_warn=True)
@@ -583,11 +594,16 @@ def run_once(args: argparse.Namespace) -> None:
         "actions": action_messages,
         "dry_run": args.dry_run,
     }
-    append_history(payload)
-    save_state(state)
-
-    print_report(gpu, models, decision, action_messages, args)
-    maybe_notify_ntfy(decision, gpu, args)
+    
+    # Nur wenn der Bericht ausgegeben werden soll
+    if should_print_report(decision, gpu, args):
+        append_history(payload)
+        save_state(state)
+        print_report(gpu, models, decision, action_messages, args)
+        maybe_notify_ntfy(decision, gpu, args)
+    else:
+        # Speichere den Zustand, aber keine Ausgabe
+        save_state(state)
 
 
 def parse_args() -> argparse.Namespace:
