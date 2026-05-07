@@ -497,7 +497,7 @@ def print_profile_summary(summaries: list[dict[str, Any]]) -> None:
 
 def print_detail(summaries: list[dict[str, Any]], detail_id: int) -> None:
     """Print detailed view for a specific segment ID."""
-    segment = next((s for s in summaries if s["id"] == detail_id)), None)
+    segment = next((s for s in summaries if s["id"] == detail_id), None)
     if not segment:
         print(f"Segment ID {detail_id} nicht gefunden.")
         return
