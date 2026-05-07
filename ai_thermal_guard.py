@@ -542,7 +542,9 @@ def maybe_notify_ntfy(decision: Decision, gpu: GpuStats, args: argparse.Namespac
         return
 
     # Verwende den zentralen ntfy-Sender
-    send_ntfy_alerts([msg])
+    success = send_ntfy_alerts([msg])
+    if not success:
+        print(f"⚠️  WARN: ntfy Versand fehlgeschlagen", file=sys.stderr)
 
 
 def run_once(args: argparse.Namespace) -> None:
