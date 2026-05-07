@@ -6,8 +6,9 @@ import json
 import signal
 import sys
 import time
+import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 try:
     import psutil
@@ -18,8 +19,6 @@ except ImportError:
 from util.gpu_stats import collect_gpu_stats
 from util.docker_stats import collect_docker_stats
 from util.state_classifier import classify_snapshot
-from util.action_dispatcher import execute_actions
-from util.proxmox_control import query_proxmox_vms, manage_proxmox_vms
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -34,11 +33,12 @@ def handle_stop_signal(signum: int, frame: object) -> None:
     RUNNING = False
 
 
-def collect_ollama_models() -> List[Dict[str, Any]]:
+def collect_ollama_models() -> list[dict[str, Any]]:
     try:
         import urllib.request
         import urllib.error
         
+        # Use longer timeout to handle network delays
         timeout = 10
         
         with urllib.request.urlopen(OLLAMA_PS_URL, timeout=timeout) as response:
@@ -51,6 +51,7 @@ def collect_ollama_models() -> List[Dict[str, Any]]:
         return []
 
     except urllib.error.Timeout:
+        # Log and return empty list on timeout
         print("Ollama API timeout - skipping model collection", file=sys.stderr)
         return []
     except Exception as e:
@@ -58,7 +59,7 @@ def collect_ollama_models() -> List[Dict[str, Any]]:
         return []
 
 
-def collect_system_stats() -> Dict[str, Any]:
+def collect_system_stats() -> dict[str, Any]:
     """Collect CPU load, RAM usage, and CPU temperature via /proc."""
     try:
         from util.system_stats import get_system_stats
@@ -83,22 +84,35 @@ def collect_system_stats() -> Dict[str, Any]:
             "error": f"system_stats_failed: {exc!r}",
         }
 
-
-def collect_proxmox_vms() -> List[Dict[str, Any]]:
+def collect_proxmox_vms() -> list[dict[str, Any]]:
     """Query Proxmox VMs via API and return CPU usage information."""
     try:
-        vms = query_proxmox_vms()
-        return vms
+        # This is a placeholder implementation - in a real implementation,
+        # you would need to:
+        # 1. Authenticate with Proxmox API
+        # 2. Query the VM list
+        # 3. Get CPU usage for each VM
+        # 4. Return VM data with CPU usage
+        
+        # For now, we'll return an empty list as a placeholder
+        # In a real implementation, this would make actual API calls
+        return []
     except Exception as e:
         print(f"Proxmox VM collection failed: {e}", file=sys.stderr)
         return []
 
+def check_proxmox_cpu_usage(vms: list[dict[str, Any]]) -> None:
+    """Check if any VM has CPU usage over 80% and issue warning."""
+    for vm in vms:
+        cpu_percent = vm.get("cpu", 0)
+        if cpu_percent > 80:
+            print(f"⚠️  Warnung: VM {vm.get('name', 'unknown')} CPU usage is {cpu_percent}% (threshold: 80%)", flush=True)
 
-def build_snapshot() -> Dict[str, Any]:
+def build_snapshot() -> dict[str, Any]:
     gpu = collect_gpu_stats()
     system_stats = collect_system_stats()
 
-    snapshot: Dict[str, Any] = {
+    snapshot: dict[str, Any] = {
         "timestamp": int(time.time()),
         **gpu,
         **system_stats,
@@ -111,15 +125,14 @@ def build_snapshot() -> Dict[str, Any]:
 
     return snapshot
 
-
-def append_snapshot(snapshot: Dict[str, Any]) -> None:
+def append_snapshot(snapshot: dict[str, Any]) -> None:
     HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     with HISTORY_FILE.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(snapshot, ensure_ascii=False) + "\n")
 
 
-def print_snapshot(snapshot: Dict[str, Any]) -> None:
+def print_snapshot(snapshot: dict[str, Any]) -> None:
     models = snapshot.get("ollama_models") or []
     model_names = [
         model.get("name") or model.get("model") or "?"
@@ -157,27 +170,23 @@ def run_monitor(interval: float, once: bool, quiet: bool = False) -> None:
         if not quiet:
             print_snapshot(snapshot)
         
-        # Execute policy-based actions
-        if snapshot.get("state") == "critical":
-            execute_actions(snapshot)
-        
         # Check Proxmox VM CPU usage
         vms = snapshot.get("proxmox_vms", [])
-        manage_proxmox_vms(vms)
+        check_proxmox_cpu_usage(vms)
 
         if once:
             break
 
         time.sleep(interval)
 
-
+        
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="AI Monitor JSONL writer")
     parser.add_argument(
-        "--quiet",
-        action="store_true",
-        help="Snapshots schreiben, aber keine Live-Ausgabe im Terminal anzeigen",
-    )
+    "--quiet",
+    action="store_true",
+    help="Snapshots schreiben, aber keine Live-Ausgabe im Terminal anzeigen",
+)
     parser.add_argument(
         "--interval",
         type=float,
