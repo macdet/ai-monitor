@@ -2,67 +2,75 @@
 ## Arbeitsübergabe
 
 ### Ziel
-AI Observatory: VRAM-Messwerte gegen rocm-smi verifiziert und korrigiert, Diagnose trennt aktuelle/historische Befunde, MODEL_MISMATCH-Fehlalarme beseitigt, wiederkehrende Befunde gruppiert, Doctor kompakt mit Handlungsempfehlungen (--verbose fuer Details).
+AI Observatory: Befunde des unabhaengigen Code-Reviews umsetzen — Dedup-Absicherung gegen Request-ID-Reset (P1-1), systemd-Service/Timer fuer Minauterhebung ohne Aktivierung (P1-2), 30-Tage-Retention fuer Systemmetriken, ungenutzte API-Abfrage entfernen, SQLite-Robustheit, stille 5000er-Diagnosebegrenzung beseitigen.
 
 ### Abnahmekriterium
-Testsuite gruen (72/72 aiobs-Tests), VRAM-Werte live gegen rocm-smi bestaetigt, Doctor-Kompaktmodus + --verbose live verifiziert, gpt-6.2-sol-Fehlalarm entfaellt, Commit im Feature-Branch, Handoff aktualisiert. Kein Merge nach master.
+Alle sechs Review-Befunde umgesetzt, Regressionstests gruen, Migration an der Live-DB verifiziert (Daten erhalten, Composite-Index wirkt), systemd-Units vorbereitet aber NICHT aktiviert, README aktualisiert, Handoff aktualisiert, Commit im Feature-Branch. Kein Merge nach master, keine Dienstneustarts.
 
 ### Status
 done
 
 ### Arbeitsstand
-Alle fünf Aufgaben erfuellt: VRAM-Parser-Fix (Label-Werte mit Leerzeichen -> Parser _parse_prom_line), Befund-Gruppierung, current/historical-Trennung, MODEL_MISMATCH nur bei erfolgreichen Requests, Doctor-Kompaktmodus mit Empfehlungen. 72 Tests gruen, Live-Test bestanden, Commit 05dc638.
+Alle Befunde umgesetzt: Composite-Dedup-Index (request_id, timestamp) mit verlustloser Alt-Schema-Migration und INSERT OR IGNORE; prune_system_metrics (30 Tage) in collect_and_store integriert; get_stats-Abfrage entfernt; limit=5000 in der Diagnose entfernt; _connect mit Busy-Timeout/WAL/synchronous=NORMAL; systemd-Units aiobs-collect.service (oneshot, flock -n) + aiobs-collect.timer (1min) in deploy/systemd/ angelegt, nicht aktiviert. 111 Tests gruen, Live-Test (collect + doctor) bestanden, Commit 963bb0a.
 
 ### Vorgaben
 - AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine unrelated Files aendern.
-- Kein Merge nach master, kein Dienstneustart, handoff.py-Skill-Script nicht geaendert.
-- Keine neuen Dependencies; data/ (Nutzer-DB) nicht committen.
+- Kein Merge nach master, keine Dienstneustarts, systemd-Units nicht aktivieren (Auftrag: 'noch nicht aktivieren').
+- Keine Datenloeschung ausserhalb der vorgesehenen Retention; data/ (Nutzer-DB) nicht committen.
+- Keine neuen Dependencies.
 - tests/test_monitor_integration.py bleibt unveraendert (vorbestehender Bug monitor.py:52).
 
 ### Dateien und Änderungen
-- src/collectors/llamaswap_collector.py | _parse_prom_line: Regex + quote-/escape-bewusstes Schliessen des Label-Blocks; get_system_metrics nutzt ihn (Fix: GPU-Metriken waren konstant 31).
-- src/diagnostic/engine.py | Gruppierung wiederkehrender Befunde, status current/historical (_mark_status, current_window_hours), model_mismatch nur bei Status < 400, ACTION_HINTS je Befundtyp, 4xx-Hinweis von 404 getrennt.
-- src/cli/main.py | Doctor: Abschnitte 'Aktuelle Probleme'/'Historische Befunde', Empfehlung je Befund, --verbose fuer volle Details, --current-hours; Report-JSON-Zusammenfassung um aktuell/historisch erweitert.
-- tests/test_aiobs_diagnostic.py | Neue Tests: Gruppierung pro Modell, current/historical, Mismatch-Regression (404 zaehlt nicht), Empfehlungen, Frischefenster konfigurierbar.
-- tests/test_aiobs_cli.py | Doctor-Formattests (Abschnitte, Empfehlung, --verbose-Details), Report-JSON mit aktuell/historisch.
+- src/database/schema.py | _connect: Busy-Timeout aus DB_BUSY_TIMEOUT_MS, WAL, synchronous=NORMAL; _migrate_requests_dedup: verlustloser Table-Rebuild von UNIQUE(request_id) auf Composite-Index idx_requests_dedup(request_id, timestamp), idempotent ueber PRAGMA index_list; INSERT OR REPLACE -> INSERT OR IGNORE; prune_system_metrics (Cutoff im +00:00-Format).
+- src/config.py | SYSTEM_METRICS_RETENTION_DAYS (30), DB_BUSY_TIMEOUT_MS (10000) ergaenzt.
+- src/collectors/collector.py | prune_system_metrics-Aufruf am Ende von collect_and_store; stats['metrics_pruned'].
+- src/collectors/llamaswap_collector.py | ungenutzte get_stats-Abfrage entfernt.
+- src/diagnostic/engine.py | stumme limit=5000-Begrenzung in get_requests_since entfernt (Parameter bleibt fuer export_requests).
+- deploy/systemd/aiobs-collect.service + aiobs-collect.timer | neu: oneshot-Service mit flock -n /run/lock/aiobs-collect.lock, User=macdet, TimeoutStartSec=120, kein [Install]; Timer OnBootSec=60, OnUnitActiveSec=1min, AccuracySec=10s, WantedBy=timers.target.
+- tests/test_aiobs_schema.py | drei Dedup-Regressionstests (IGNORE-Semantik, ID-Reuse nach Neustart, NULL nicht dedupliziert), TestPruneSystemMetrics, TestLegacySchemaMigration (Datenverlust + Idempotenz + Frisch-DB).
+- tests/test_aiobs_diagnostic.py | test_no_silent_limit_beyond_5000_requests (5001 Requests, gruppierte Count 5001).
+- tests/test_aiobs_collector.py | Test an neue Collector-Struktur angepasst (get_stats entfernt).
+- tests/test_aiobs_deploy.py | neu: Assertions fuer Service (oneshot, flock, TimeoutStartSec, kein [Install]) und Timer (1min, timers.target).
+- README.md | Config-Tabelle, Dedup-Erlaeuterung, Retention, systemd-Einrichtung (manuell, nicht aktiviert), CLI/Tests.
 
 ### Entscheidungen mit Grund
-- VRAM-Bug-Ursache: Prometheus-Label-Werte mit Leerzeichen; naive split() in get_system_metrics lieferte '31' -> alle GPU-Metriken in DB falsch (31) und VRAM-100%-Fehlalarme.
-- MODEL_MISMATCH-Fehlalarm-Ursache: gpt-6.2-sol hatte 6x404 (Client-Tippfehler), die bereits http_error abdecken; Mismatch zaehlt jetzt nur erfolgreiche Requests.
-- Nicht parsebare/fehlende Zeitstempel gelten als 'historical', damit unbekannte Daten fälschlich als aktuell gelten.
-- Model-Status-Befunde sind immer 'current' (aktueller Zustand); memory_usage folgt dem Frische-Stempel der Messung.
-- example_request_ids in DB-Reihenfolge (neuester zuerst), max. 5 IDs.
+- Dedup-Semantik: gleicher Request (request_id UND timestamp) erneut eingefuegt -> erster Datensatz bleibt (IGNORE, nicht REPLACE); ID-Reuse nach Serverneustart mit anderem timestamp -> beide Zeilen erhalten; NULL request_id nicht dedupliziert (SQLite DISTINCT-Nulls).
+- Migration ueber Table-Rebuild mit Self-Healing (DROP TABLE IF EXISTS requests_new); Erkennung des Alt-Schemas via PRAGMA index_list.
+- prune_system_metrics-Cutoff im Format %Y-%m-%dT%H:%M:%S+00:00 (konsistent zu _utc_now_iso); prune_requests bleibt beim Z-Format.
+- systemd: flock -n als Overlap-Schutz, Exit 1 bei gehaltenem Lock (im Journal sichtbar); Timer statt internem Loop, damit Uberlappungen systemseitig unmöglich sind.
+- Alte system_metrics-Zeilen mit Wert 31 (Vor-Fix-Artefakt) bleiben erhalten — keine Loeschung ausserhalb der Retention.
+- get_requests_since behaelt den optionalen limit-Parameter (von export_requests genutzt); nur der Aufruf limit=5000 in engine.py entfaellt.
 
 ### Prüfungen mit Ergebnis
-- pass | pytest tests/test_aiobs_diagnostic.py tests/test_aiobs_cli.py tests/test_aiobs_collector.py | 72 passed.
-- pass | pytest tests/ | 98 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52, bewusst nicht geaendert).
-- pass | collect live | GPU-Werte jetzt echt: 22785556480/25753026560 Bytes (88.5%), deckt sich mit rocm-smi (25753026560 gesamt).
-- pass | doctor live | Aktuelle/Historisch getrennt (7 aktuell, 2 historisch), Empfehlungen sichtbar, VRAM-Befund 88.5% (medium), kein MODEL_MISMATCH fuer gpt-6.2-sol, Exit 1 wegen 3 HIGH.
-- pass | doctor --verbose live | Detailzeilen (count/example_request_ids/Status) appended.
-- pass | report --json live | zusammenfassung: high=3 medium=5 low=1, aktuell=7 historisch=2.
+- pass | pytest tests/ | 111 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52, bewusst nicht geaendert).
+- pass | ruff check ueber alle geaenderten Dateien | All checks passed (6 F401 nur Vorbestaende in unrelated Files).
+- pass | collect live | Migration ausgeloest: idx_requests_dedup vorhanden, 648 Requests (587 alt + 61 neu), 0 Duplikate, keine ID-Reuse-Kollisionen.
+- pass | doctor live | laeuft fehlerfrei, Exit 1 wegen HIGH-Befunde ist erwartetes Verhalten (cache_loss, http_error 400/404, memory 88.5%).
+- pass | DB-Backup vor Migration | /tmp/opencode/backups/ai_observatory.db.bak-20261209-201158 (155648 Bytes).
+- pass | systemd-Units | nur erstellt und getestet (test_aiobs_deploy.py), nicht kopiert/aktiviert.
 
 ### Quellen und Belege
-- git:05dc638 | Commit auf Branch ai-observatory-mvp (5 Dateien, +587/-102).
-- data/ai_observatory.db | system_metrics-Zeile 2026-12-09T19:43:39Z: gpu_used=22785556480, gpu_total=25753026560 (vorher 31).
-- tests/test_aiobs_diagnostic.py | TestModelMismatch::test_failed_requests_do_not_count_as_mismatch (gpt-6.2-sol-Regression).
-- tests/test_aiobs_cli.py | TestDoctor::test_compact_output_separates_current_and_historical + test_verbose_shows_finding_details.
+- git:963bb0a | Commit auf Branch ai-observatory-mvp (13 Dateien, +565/-32).
+- REVIEW_REPORT.md | Review-Befunde P1-1, P1-2, P2-1..8 mit Datei:Zeile als Umsetzungsreferenz (im Commit).
+- data/ai_observatory.db | PRAGMA index_list(requests) enthaelt idx_requests_dedup; Duplikat-Query ueber (request_id, timestamp): 0 Treffer.
+- deploy/systemd/aiobs-collect.service | ExecStart mit flock -n /run/lock/aiobs-collect.lock und .venv/bin/python -m src.cli.main collect.
+- db-backup-20261209-201158 | Sicherung der Live-DB vor der Migration unter /tmp/opencode/backups/ (155648 Bytes).
 
 ### Blocker
 
 ### Nächste Schritte
-- Branch ai-observatory-mvp nach Review nach master mergen (nicht automatisch; Auftraggeber hat explizit 'kein Merge' verlangt).
-- Optional: alte fehlerhafte GPU-Metrik-Zeilen (Wert 31) in data/ai_observatory.db bereinigen oder per collect neu anreichern lassen.
-- Optional: systemd-Timer fuer regelmaessigen 'aiobs collect' einrichten.
+- Nutzer entscheidet ueber Aktivierung: sudo cp deploy/systemd/aiobs-collect.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aiobs-collect.timer (Anleitung in README.md).
+- Branch ai-observatory-mvp nach Review/Merge-Entscheidung nach master mergen (nicht automatisch; 'kein Merge' gilt bis auf Weiteres).
 - Optional: vorbestehenden Bug in monitor.py:52 (urllib.error.Timeout) separat fixen.
 
 ### Wiederverwendbare Abläufe
-- Muster: externe Rohwerte immer gegen eine zweite Quelle verifizieren (rocm-smi vs. DB) - hat den konstanten '31'-Parser-Fehler aufgedeckt.
-- Muster: Prometheus-Textformat nie per split() parsen, sondern quote-bewusst (Labels duerfen Leerzeichen enthalten).
-- Muster: Fehlalarm-Analyse vor Regel-Aenderung: pruefen, ob ein andere Regel denselben Fall bereits abdeckt (404 -> http_error).
-- Muster: JSON-Entwurf (draft -> modify -> stdin an write) fuer deterministische Handoff-Updates.
+- Muster: Schema-Aenderungen an Unique-Constraints immer als verlustlosen Table-Rebuild mit PRAGMA-index_list-Erkennung migrieren und gegen Alt-Schema-Fixture testen.
+- Muster: Dedup-Semantik zuerst als Testsemantik festlegen (erster Datensatz bleibt bei IGNORE), dann Code und Migration danach ausrichten.
+- Muster: Retention-Cutoffs im jeweiligen gespeicherten Zeitstempelformat testen (+00:00 vs. Z), sonst laeuft der Loesch-Test ins Leere.
+- Muster: systemd-Units ueber reine Datei-Assertions testen (test_aiobs_deploy.py), ohne sie auf dem Host zu aktivieren.
 
 ### Git-Arbeitsstand
-- HEAD 05dc638906bb4fa65407057557147f63b33ea89b · ai-observatory-mvp
+- HEAD 963bb0a102fff8c7aad62056cf01a4bbea7dc504 · ai-observatory-mvp
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
