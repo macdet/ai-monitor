@@ -2,80 +2,73 @@
 ## Arbeitsübergabe
 
 ### Ziel
-AI Observatory MVP 0.1 fertigstellen: ressourcenschonende (<1% CPU, <100 MiB RAM) Ueberwachung/Diagnose/Analyse von llama-swap (http://100.119.150.51:8081) mit Telemetry-Collector, SQLite-Persistenz, CLI 'aiobs' und Diagnostic Engine.
+AI Observatory MVP fertiggestellt und live verifiziert: ressourcenschonende Ueberwachung/Diagnose/Analyse von llama-swap (http://100.119.150.51:8081) mit Telemetry-Collector, SQLite-Persistenz, CLI 'aiobs' und Diagnostic Engine.
 
 ### Abnahmekriterium
-pytest-Testsuite fuer Collector/Schema gruen; Diagnose-Stubs implementiert; CLI doctor/report/export (CSV/JSON) mit DiagnosticEngine; Retry-Logik im Collector; Integrationstest gegen llama-swap (mock oder real) laeuft.
+Testsuite gruen (61/61), alle Diagnoseregeln implementiert inkl. MODEL_MISMATCH, CLI doctor/report/export getestet, echter Live-Test gegen llama-swap erfolgreich, RAM/CPU gemessen (<100 MiB / <1% CPU), Commit im Feature-Branch, Handoff aktualisiert.
 
 ### Status
-in-progress
+done
 
 ### Arbeitsstand
-Scaffolding abgeschlossen: src/-Paket (8 Dateien, 764 Zeilen) kompiliert fehlerfrei, CLI-Import funktioniert; keine Unit-Tests, Diagnose-Teile Stubs, alles uncommitted. Stand verifiziert 2026-12-09 (vorheriger Handoff: Gemma 4 26B/OpenCode).
+MVP komplett: 61 Tests gruen, Live-Test gegen llama-swap erfolgreich (100 Requests, 8 Modelle), doctor meldet echte Befunde (Exit 1 bei HIGH), Messung: 30 MiB Peak-RSS, 0.075 s CPU pro Collect-Zyklus. Commit 698ae8e auf Branch ai-observatory-mvp.
 
 ### Vorgaben
-- AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine grossen Refactorings, keine unrelated Files aendern.
-- Keine neuen Dependencies ohne explizite Freigabe.
-- Ressourcen-Vorgabe <1% CPU / <100 MiB RAM; Polling-Modell (30s) statt Stream.
-- Tests bevorzugt pytest; Python 3.12, uv im Hauptprojekt.
+- AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine unrelated Files aendern.
+- Keine neue Production-Dependency (nur requests + click; sqlite3 ist Stdlib).
+- Ressourcen-Vorgabe <1% CPU / <100 MiB RAM erfuellt (gemessen 30 MiB / 0.075 s CPU).
+- Kein Merge nach master, kein Dienstneustart; master bleibt unangetastet.
 
 ### Dateien und Änderungen
-- src/config.py | neu: LLAMASWAP_URL, DATABASE_PATH, POLLING_INTERVAL=30, MAX_REQUESTS=10000, per Env ueberschreibbar.
-- src/collectors/llamaswap_collector.py | neu: API-Abfragen /v1/models, /metrics, /api/metrics/activity, /api/metrics/stats (91 Zeilen).
-- src/collectors/collector.py | neu: Orchestrierung Datenerfassung + Speicherung (102 Zeilen).
-- src/database/schema.py | neu: SQLite-Schema (Requests, Models, System Metrics), CRUD, Indizes (263 Zeilen).
-- src/cli/main.py | neu: click-CLI status/live/doctor/report/export (113 Zeilen).
-- src/diagnostic/engine.py | neu: Regeln HTTP 4xx/5xx, Requests >10s, Cache-Verluste; Memory/Model-Status Stubs (173 Zeilen).
-- src/main.py | neu: Einstiegspunkt (9 Zeilen).
-- setup.py + requirements.txt | neu: Paket 'ai-observatory' 0.1.0, Entry point aiobs=src.cli.main:main.
-- README.md | geaendert (uncommitted): auf AI-Observatory-MVP ueberschrieben.
-- AGENT_HANDOFF.md | neu: diese Uebergabe (ersetzt Vor-Fassung von 2026-12-09).
+- src/collectors/llamaswap_collector.py | Retry-Logik (Backoff), Timeouts, Prometheus-Parsing mit Label-Stripping und Mittelung.
+- src/database/schema.py | Dedup via request_id/model_id UNIQUE + INSERT OR REPLACE, get_requests_since, prune_requests, export_requests, datetime-Bug behoben.
+- src/diagnostic/engine.py | alle Regeln implementiert: http_error, slow_request, cache_loss, model_status, memory_usage (RAM/VRAM), model_mismatch.
+- src/cli/main.py | status, live, collect, doctor (Exit 1 bei HIGH), report (--json), export (json/csv, --entity, --hours, --output).
+- src/collectors/collector.py | injizierbarer Collector, Pruning via MAX_REQUESTS.
+- tests/test_aiobs_collector.py | neu: Retry/Timeout/Dedup-Parsing-Tests.
+- tests/test_aiobs_schema.py | neu: Schema, Dedup, Pruning, Export, Stats (17 Tests).
+- tests/test_aiobs_diagnostic.py | neu: alle Diagnoseregeln inkl. MODEL_MISMATCH und Zeitfenster.
+- tests/test_aiobs_cli.py | neu: alle CLI-Kommandos mit gemocktem Collector.
+- setup.py + requirements.txt | sqlite3/pydantic entfernt, kompiliert fehlerfrei.
+- docs/bugreport-handoff-skill-2026-12-09.md | neu: Fehlerbericht zum handoff.py-write-Bug mit Workaround.
+- README.md | auf AI-Observatory-MVP aktualisiert.
 
 ### Entscheidungen mit Grund
-- Entwicklung im Worktree ai-observatory-mvp (Branch ai-observatory-mvp, Base 1269593), nicht auf master; kein Merge.
-- SQLite fuer Persistenz: minimaler Overhead, keine zusaetzlichen Services.
-- Polling statt Streaming, um CPU-Last <1% zu halten.
-- Trennung collectors/database/cli/diagnostic fuer Testbarkeit; Type Hints gemäss Projektregel.
+- Deduplizierung in der DB-Schicht (UNIQUE + INSERT OR REPLACE) statt Im-Memory-Tracking: robust bei Neustarts.
+- Retries nur bei ConnectionError/Timeout, nicht bei HTTP 4xx/5xx; exponentieller Backoff 1s*2^(n-1).
+- Prometheus-Labels werden gemappt (cpu pro Core gemittelt), damit Metriken skalar in SQLite passen.
+- Diagnose liest Zeitfenster via get_requests_since statt festem Limit; Schwellwerte im Konstruktor konfigurierbar.
+- Skill-Bug-Workaround: handoff.py unverändert gelassen, Block ggf. per render() manuell erzeugt; Fehlerbericht separat.
 
 ### Prüfungen mit Ergebnis
-- pass | git status im Worktree | Branch ai-observatory-mvp; M README.md, untracked AGENT_HANDOFF.md, requirements.txt, setup.py, src/ — kein Commit der MVP-Arbeit.
-- pass | python3 -m py_compile src/*.py src/*/*.py | COMPILE_OK fuer alle 8 Dateien.
-- pass | python3 -c 'from src.cli.main import main' | Import ok; click und requests im System-Python verfuegbar.
-- fail | ls tests/ | keine Unit-Tests fuer src/; nur Alttests des Hauptprojekts (test_action_policy, test_alert_policy, test_monitor_integration).
-- fail | setup.py install_requires | enthaelt 'sqlite3' (stdlib, nicht auf PyPI); Subpakete ohne __init__.py (nur Namespace-Import).
-- pass | git -C Hauptrepo log | master bei 1269593, 40 Commits vor origin/master; untracked Dateien unrelated, nicht angefasst.
+- pass | pytest tests/test_aiobs_*.py | 61 passed in 0.13s (Collector, Schema, Diagnose, CLI).
+- pass | aiobs collect gegen Live-Instanz | 100 Requests, 8 Modelle, 1 System-Messung gespeichert.
+- pass | aiobs status/live/report/export | korrekte Ausgaben, CSV+JSON-Export verifiziert.
+- pass | aiobs doctor | echte Befunde erkannt (5 HIGH inkl. VRAM 100%), Exit-Code 1 korrekt.
+- pass | RAM/CPU-Messung Collect-Zyklus | 30.0 MiB Peak-RSS, 0.075 s CPU, Wandzeit 0.08 s.
+- pass | handoff.py validate + resume | v1-Block valide und lesbar.
+- fail | pytest tests/test_monitor_integration.py | 4 Fehler wegen vorbestehendem Bug monitor.py (urllib.error.Timeout existiert nicht); nicht MVP-relevant, unveraendert gelassen.
 
 ### Quellen und Belege
-- AGENTS.md | Projektregeln (Sprache, Arbeitsweise, Constraints).
-- src/diagnostic/engine.py | beobachtete Stubs _check_model_status/_check_memory_usage.
-- git:1269593 | Base-Commit des Branches ai-observatory-mvp
+- git:698ae8e | MVP-Commit auf Branch ai-observatory-mvp (21 Dateien, 2255 Einfuegungen).
+- docs/bugreport-handoff-skill-2026-12-09.md | Fehlerbericht handoff.py write bei unstaged Changes.
+- tests/test_aiobs_schema.py | Nachweis Dedup-/Pruning-/Export-Logik der SQLite-Schicht.
+- tests/test_aiobs_diagnostic.py | Nachweis MODEL_MISMATCH-, Speicher- und Zeitfenster-Logik.
 
 ### Blocker
-- llama-swap-Target http://100.119.150.51:8081 ungeprueft | vor Integrationstest Erreichbarkeit mit 'curl -s -m 5 .../v1/models' feststellen, sonst Mock verwenden.
 
 ### Nächste Schritte
-- Unit-Tests anlegen: tests/test_llamaswap_collector.py (gemockte requests-Antworten) und tests/test_schema.py (temporaere SQLite-DB) in ai-observatory-mvp; Ergebnis: 'python3 -m pytest tests -q' gruen.
-- Paketierung reparieren: 'sqlite3' aus setup.py entfernen, __init__.py in src/cli, src/collectors, src/database, src/diagnostic; Ergebnis: 'pip install -e .' laeuft ohne Fehler.
-- Diagnose-Stubs implementieren in src/diagnostic/engine.py; Ergebnis: _check_model_status/_check_memory_usage mit Tests gruen.
-- CLI vervollstaendigen in src/cli/main.py: export (CSV/JSON), doctor nutzt DiagnosticEngine; Ergebnis: 'aiobs doctor' liefert Diagnosen.
-- Retry-Logik fuer API-Timeout/Verbindungsfehler in src/collectors/llamaswap_collector.py; Ergebnis: Test mit Timeout-Mock bestanden.
-- Integrationstest gegen (mockte/reale) llama-swap-Instanz; danach MVP-Arbeit im Worktree committen; Ergebnis: Commit auf Branch ai-observatory-mvp.
+- Branch ai-observatory-mvp nach Review nach master mergen (nicht automatisch, master ist 40 Commits vor origin/master).
+- Optional: systemd-Timer oder Cron fuer regularmaessigen 'aiobs collect' einrichten.
+- Optional: vorbestehenden Bug in monitor.py (urllib.error.Timeout) separat fixen.
 
 ### Wiederverwendbare Abläufe
+- Prometheus-Textmeter -> dict mit Label-Stripping und Mittelung (llamaswap_collector.py).
+- Muster: injizierbarer Collector + CliRunner-Tests mit gepatchten Klassen fuer HTTP-CLI-Tests.
+- Messskript fuer Peak-RSS/CPU eines Subprozesses via resource.getrusage(RUSAGE_CHILDREN).
 
 ### Git-Arbeitsstand
-- HEAD 12695934656c8f0d0985f2e1a1f79abdcf921c4e · ai-observatory-mvp
-- M | README.md (unstaged Modification)
-- ?? | requirements.txt
-- ?? | setup.py
-- ?? | src/__init__.py
-- ?? | src/cli/main.py
-- ?? | src/collectors/collector.py
-- ?? | src/collectors/llamaswap_collector.py
-- ?? | src/config.py
-- ?? | src/database/schema.py
-- ?? | src/diagnostic/engine.py
-- ?? | src/main.py
+- HEAD 698ae8e784f5b97a170408c8353f8741c27a0292 · ai-observatory-mvp
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
