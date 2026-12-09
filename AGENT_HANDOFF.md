@@ -2,75 +2,67 @@
 ## Arbeitsübergabe
 
 ### Ziel
-AI Observatory: Befunde des unabhaengigen Code-Reviews umsetzen — Dedup-Absicherung gegen Request-ID-Reset (P1-1), systemd-Service/Timer fuer Minauterhebung ohne Aktivierung (P1-2), 30-Tage-Retention fuer Systemmetriken, ungenutzte API-Abfrage entfernen, SQLite-Robustheit, stille 5000er-Diagnosebegrenzung beseitigen.
+Produktiven Merge vorbereiten: systemd-Units auf dauerhaften Installationspfad (Haupt-Checkout nach Merge) ausrichten, flock-Berechtigung pruefen (/run/lock beschreibbar -> kein RuntimeDirectory noetig), expliziten dauerhaften DB-Pfad festlegen, DB verlustlos an den dauerhaften Pfad ueberfuehren, systemd-analyze verify + Regressionstests, Duplikatfreiheit bei wiederholten Collects sicherstellen, Handoff aktualisieren und committen.
 
 ### Abnahmekriterium
-Alle sechs Review-Befunde umgesetzt, Regressionstests gruen, Migration an der Live-DB verifiziert (Daten erhalten, Composite-Index wirkt), systemd-Units vorbereitet aber NICHT aktiviert, README aktualisiert, Handoff aktualisiert, Commit im Feature-Branch. Kein Merge nach master, keine Dienstneustarts.
+Units zeigen auf dauerhafte Pfade und bestehen systemd-analyze verify (Exit 0); dauerhafte DB /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db existiert und ist verlustlos verifiziert (Zeilenanzahl, integrity_check, Dedup-Index); wiederholte Collects erzeugen 0 Duplikate; pytest 111 passed (nur Vorbestands-Fehler); Handoff aktualisiert und committet auf Branch ai-observatory-mvp. Kein Merge, keine Dienstaktivierung.
 
 ### Status
 done
 
 ### Arbeitsstand
-Alle Befunde umgesetzt: Composite-Dedup-Index (request_id, timestamp) mit verlustloser Alt-Schema-Migration und INSERT OR IGNORE; prune_system_metrics (30 Tage) in collect_and_store integriert; get_stats-Abfrage entfernt; limit=5000 in der Diagnose entfernt; _connect mit Busy-Timeout/WAL/synchronous=NORMAL; systemd-Units aiobs-collect.service (oneshot, flock -n) + aiobs-collect.timer (1min) in deploy/systemd/ angelegt, nicht aktiviert. 111 Tests gruen, Live-Test (collect + doctor) bestanden, Commit 963bb0a.
+Units auf dauerhafte Pfade ausgerichtet (Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db, flock bleibt unter /run/lock, Schreibrecht verifiziert). Dauerhafte DB per sqlite3 .backup verlustlos erstellt und verifiziert; click>=8.1 in pyproject.toml/uv.lock deklariert. systemd-analyze verify Exit 0; pytest 111 passed (nur Vorbestands-Fails); Live-Test: collect 672->694->694, 0 Duplikate, exakter Service-Kommandoaufruf Exit 0, doctor sauber.
 
 ### Vorgaben
-- AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine unrelated Files aendern.
-- Kein Merge nach master, keine Dienstneustarts, systemd-Units nicht aktivieren (Auftrag: 'noch nicht aktivieren').
-- Keine Datenloeschung ausserhalb der vorgesehenen Retention; data/ (Nutzer-DB) nicht committen.
-- Keine neuen Dependencies.
+- Kein Merge nach master, keine Dienstaktivierung oder -neustarts (Auftrag: nur Merge-Vorbereitung).
+- Keine Datenloeschung ausserhalb der Retention; Quell-DB data/ai_observatory.db bleibt unveraendert.
+- click ist bestehende CLI-Laufzeit-Abhaengigkeit und wird in pyproject.toml/uv.lock deklariert (nicht neu erfunden); Regel 'keine neuen Dependencies' bleibt fuer tatsaechlich neue Bibliotheken gueltig.
 - tests/test_monitor_integration.py bleibt unveraendert (vorbestehender Bug monitor.py:52).
 
 ### Dateien und Änderungen
-- src/database/schema.py | _connect: Busy-Timeout aus DB_BUSY_TIMEOUT_MS, WAL, synchronous=NORMAL; _migrate_requests_dedup: verlustloser Table-Rebuild von UNIQUE(request_id) auf Composite-Index idx_requests_dedup(request_id, timestamp), idempotent ueber PRAGMA index_list; INSERT OR REPLACE -> INSERT OR IGNORE; prune_system_metrics (Cutoff im +00:00-Format).
-- src/config.py | SYSTEM_METRICS_RETENTION_DAYS (30), DB_BUSY_TIMEOUT_MS (10000) ergaenzt.
-- src/collectors/collector.py | prune_system_metrics-Aufruf am Ende von collect_and_store; stats['metrics_pruned'].
-- src/collectors/llamaswap_collector.py | ungenutzte get_stats-Abfrage entfernt.
-- src/diagnostic/engine.py | stumme limit=5000-Begrenzung in get_requests_since entfernt (Parameter bleibt fuer export_requests).
-- deploy/systemd/aiobs-collect.service + aiobs-collect.timer | neu: oneshot-Service mit flock -n /run/lock/aiobs-collect.lock, User=macdet, TimeoutStartSec=120, kein [Install]; Timer OnBootSec=60, OnUnitActiveSec=1min, AccuracySec=10s, WantedBy=timers.target.
-- tests/test_aiobs_schema.py | drei Dedup-Regressionstests (IGNORE-Semantik, ID-Reuse nach Neustart, NULL nicht dedupliziert), TestPruneSystemMetrics, TestLegacySchemaMigration (Datenverlust + Idempotenz + Frisch-DB).
-- tests/test_aiobs_diagnostic.py | test_no_silent_limit_beyond_5000_requests (5001 Requests, gruppierte Count 5001).
-- tests/test_aiobs_collector.py | Test an neue Collector-Struktur angepasst (get_stats entfernt).
-- tests/test_aiobs_deploy.py | neu: Assertions fuer Service (oneshot, flock, TimeoutStartSec, kein [Install]) und Timer (1min, timers.target).
-- README.md | Config-Tabelle, Dedup-Erlaeuterung, Retention, systemd-Einrichtung (manuell, nicht aktiviert), CLI/Tests.
+- deploy/systemd/aiobs-collect.service | Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db (expliziter dauerhafter DB-Pfad); Kommentare: dauerhafter Pfad = Haupt-Checkout, /run/lock beschreibbar (kein RuntimeDirectory noetig), uv-sync-Hinweis nach Merge.
+- pyproject.toml | click>=8.1 in dependencies ergaenzt.
+- uv.lock | per uv lock aktualisiert (Added click v8.5.1).
+- README.md | Produktionseinrichtung ergaenzt: dauerhafter DB-Pfad, Unit-Ausrichtung, venv-Neuanlage nach Merge (uv sync), produktiver CLI-Aufruf mit --db.
 
 ### Entscheidungen mit Grund
-- Dedup-Semantik: gleicher Request (request_id UND timestamp) erneut eingefuegt -> erster Datensatz bleibt (IGNORE, nicht REPLACE); ID-Reuse nach Serverneustart mit anderem timestamp -> beide Zeilen erhalten; NULL request_id nicht dedupliziert (SQLite DISTINCT-Nulls).
-- Migration ueber Table-Rebuild mit Self-Healing (DROP TABLE IF EXISTS requests_new); Erkennung des Alt-Schemas via PRAGMA index_list.
-- prune_system_metrics-Cutoff im Format %Y-%m-%dT%H:%M:%S+00:00 (konsistent zu _utc_now_iso); prune_requests bleibt beim Z-Format.
-- systemd: flock -n als Overlap-Schutz, Exit 1 bei gehaltenem Lock (im Journal sichtbar); Timer statt internem Loop, damit Uberlappungen systemseitig unmöglich sind.
-- Alte system_metrics-Zeilen mit Wert 31 (Vor-Fix-Artefakt) bleiben erhalten — keine Loeschung ausserhalb der Retention.
-- get_requests_since behaelt den optionalen limit-Parameter (von export_requests genutzt); nur der Aufruf limit=5000 in engine.py entfaellt.
+- Dauerhafter DB-Pfad /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db: /mnt/ai-bulk root ist nicht beschreibbar, /mnt/ai-bulk/projects ist benutzereigene persistente Massenablage; DB liegt ausserhalb des Checkouts (Worktree-Entfernung nach Merge wirkt sich nicht aus).
+- flock bleibt unter /run/lock/aiobs-collect.lock: /run/lock ist world-writable (drwxrwxrwt, per tmpfiles dauerhaft angelegt), Schreibrecht fuer macdet per Schreibtest verifiziert; RuntimeDirectory daher nicht noetig.
+- DB-Uebernahme per sqlite3 .backup (online, Konsistent, Quelle unveraendert), danach Verifikation ueber Zeilenanzahlen + PRAGMA integrity_check + foreign_key_check + Index-Vorhandensein; keine Schema-Migration noetig (Dedup-Index liegt Quelle wie Ziel schon vor).
+- click in pyproject.toml deklariert: war nur Ad-hoc-Installation im venv; das Produktions-venv muss per uv sync reproduzierbar sein.
 
 ### Prüfungen mit Ergebnis
-- pass | pytest tests/ | 111 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52, bewusst nicht geaendert).
-- pass | ruff check ueber alle geaenderten Dateien | All checks passed (6 F401 nur Vorbestaende in unrelated Files).
-- pass | collect live | Migration ausgeloest: idx_requests_dedup vorhanden, 648 Requests (587 alt + 61 neu), 0 Duplikate, keine ID-Reuse-Kollisionen.
-- pass | doctor live | laeuft fehlerfrei, Exit 1 wegen HIGH-Befunde ist erwartetes Verhalten (cache_loss, http_error 400/404, memory 88.5%).
-- pass | DB-Backup vor Migration | /tmp/opencode/backups/ai_observatory.db.bak-20261209-201158 (155648 Bytes).
-- pass | systemd-Units | nur erstellt und getestet (test_aiobs_deploy.py), nicht kopiert/aktiviert.
+- pass | systemd-analyze verify deploy/systemd/aiobs-collect.service deploy/systemd/aiobs-collect.timer | Exit 0, keine Warnungen.
+- pass | uv run pytest | 111 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52).
+- pass | /run/lock-Schreibtest als macdet | touch + rm erfolgreich (/run/lock ist drwxrwxrwt).
+- pass | dauerhafte DB-Verifikation | requests=672, models=8, metrics=6 identisch zu Quelle; integrity_check ok; foreign_key_check sauber; idx_requests_dedup vorhanden.
+- pass | wiederholte Collects auf dauerhafter DB | 672->694 (+22 neue Requests)->694 (zweiter Lauf unveraendert); exakter Service-Kommandoaufruf (flock + Environment + WorkingDirectory) Exit 0, 696 Zeilen, 0 Duplikate ueber (request_id, timestamp).
+- pass | doctor auf dauerhafter DB | laeuft fehlerfrei; HIGH-/MEDIUM-Befunde sind Vorbestaende.
+- pass | Backups vor Aenderung | /tmp/opencode/backups/ai_observatory.db.bak-20261209-202422 sowie Unit-Backups aiobs-collect.{service,timer}.bak-20261209-202422.
 
 ### Quellen und Belege
-- git:963bb0a | Commit auf Branch ai-observatory-mvp (13 Dateien, +565/-32).
-- REVIEW_REPORT.md | Review-Befunde P1-1, P1-2, P2-1..8 mit Datei:Zeile als Umsetzungsreferenz (im Commit).
-- data/ai_observatory.db | PRAGMA index_list(requests) enthaelt idx_requests_dedup; Duplikat-Query ueber (request_id, timestamp): 0 Treffer.
-- deploy/systemd/aiobs-collect.service | ExecStart mit flock -n /run/lock/aiobs-collect.lock und .venv/bin/python -m src.cli.main collect.
-- db-backup-20261209-201158 | Sicherung der Live-DB vor der Migration unter /tmp/opencode/backups/ (155648 Bytes).
+- deploy/systemd/aiobs-collect.service | Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db; ExecStart mit flock -n /run/lock/aiobs-collect.lock.
+- pyproject.toml | dependencies enthaelt click>=8.1; uv.lock: Added click v8.5.1.
+- README.md | Abschnitt 'Automatisierte Erhebung per systemd-Timer' mit dauerhaften Pfaden und Produktionseinrichtung.
+- db-production-20261209 | /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db: 696 Zeilen nach Live-Test, 0 Duplikate ueber (request_id, timestamp), integrity ok.
+- git:28da7e1 | Commit Merge-Vorbereitung auf Branch ai-observatory-mvp (4 Dateien: Service-Unit, pyproject.toml, uv.lock, README).
+- git:a804542 | Vorheriger Handoff-Checkpoint auf Branch ai-observatory-mvp.
 
 ### Blocker
 
 ### Nächste Schritte
+- Nutzer entscheidet ueber Merge: Branch ai-observatory-mvp nach master mergen, Worktree entfernen, danach .venv im Produktivpfad per uv sync neu anlegen (DB-Pfad bleibt unberuehrt).
 - Nutzer entscheidet ueber Aktivierung: sudo cp deploy/systemd/aiobs-collect.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aiobs-collect.timer (Anleitung in README.md).
-- Branch ai-observatory-mvp nach Review/Merge-Entscheidung nach master mergen (nicht automatisch; 'kein Merge' gilt bis auf Weiteres).
 - Optional: vorbestehenden Bug in monitor.py:52 (urllib.error.Timeout) separat fixen.
 
 ### Wiederverwendbare Abläufe
-- Muster: Schema-Aenderungen an Unique-Constraints immer als verlustlosen Table-Rebuild mit PRAGMA-index_list-Erkennung migrieren und gegen Alt-Schema-Fixture testen.
-- Muster: Dedup-Semantik zuerst als Testsemantik festlegen (erster Datensatz bleibt bei IGNORE), dann Code und Migration danach ausrichten.
-- Muster: Retention-Cutoffs im jeweiligen gespeicherten Zeitstempelformat testen (+00:00 vs. Z), sonst laeuft der Loesch-Test ins Leere.
-- Muster: systemd-Units ueber reine Datei-Assertions testen (test_aiobs_deploy.py), ohne sie auf dem Host zu aktivieren.
+- Muster: Produktions-DB-Pfad ausserhalb des Checkouts waehlen (benutzereigene persistente Ablage) und per Environment=DATABASE_PATH in der Unit referenzieren; Quelle per sqlite3 .backup unveraendert lassen.
+- Muster: systemd-Units vor der Installation mit systemd-analyze verify <datei> pruefen (Exit 0 als Abnahmekriterium).
+- Muster: Service-ExecStart vor Aktivierung manuell simulieren (flock + Environment + WorkingDirectory), um den exakten Produktionsaufruf zu validieren.
+- Muster: Laufzeit-Abhaengigkeiten, die nur im venv installiert sind, vor Produktionssetzung in pyproject.toml deklarieren (uv lock), sonst ist das Produktions-venv nicht reproduzierbar.
 
 ### Git-Arbeitsstand
-- HEAD 963bb0a102fff8c7aad62056cf01a4bbea7dc504 · ai-observatory-mvp
+- HEAD 28da7e1d91c96a4b5ad16c5ab928bcf283309a08 · ai-observatory-mvp
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
