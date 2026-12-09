@@ -2,67 +2,110 @@
 ## Arbeitsübergabe
 
 ### Ziel
-Produktiven Merge vorbereiten: systemd-Units auf dauerhaften Installationspfad (Haupt-Checkout nach Merge) ausrichten, flock-Berechtigung pruefen (/run/lock beschreibbar -> kein RuntimeDirectory noetig), expliziten dauerhaften DB-Pfad festlegen, DB verlustlos an den dauerhaften Pfad ueberfuehren, systemd-analyze verify + Regressionstests, Duplikatfreiheit bei wiederholten Collects sicherstellen, Handoff aktualisieren und committen.
+Produktiven Merge und Deployment des AI-Observatory-MVP: Feature-Branch ai-observatory-mvp nach master mergen (kein Push), Produktivumgebung einrichten (isoliertes Venv, dauerhafte DB ausserhalb des Checkouts), systemd-User-Units mit Linger installieren, zwei automatische Zyklen verifizieren, Dedup/DB-Wachstum kontrollieren, Worktree nach Abnahme entfernen, Deploy-/Rollback-Doku und Handoff aktualisieren.
 
 ### Abnahmekriterium
-Units zeigen auf dauerhafte Pfade und bestehen systemd-analyze verify (Exit 0); dauerhafte DB /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db existiert und ist verlustlos verifiziert (Zeilenanzahl, integrity_check, Dedup-Index); wiederholte Collects erzeugen 0 Duplikate; pytest 111 passed (nur Vorbestands-Fehler); Handoff aktualisiert und committet auf Branch ai-observatory-mvp. Kein Merge, keine Dienstaktivierung.
+master enthaelt AI Observatory (Fast-Forward, nicht gepusht); Erhebung laeuft als User-Units (Timer enabled+active, Linger=yes) mit zwei verifizierten Zyklen; dauerhafte DB mit 0 Duplikaten und integrity_check ok; isoliertes Venv funktionsfaehig, Root-.venv unangetastet; Worktree entfernt (Branch bleibt); Deploy-Doku und Handoff committet.
 
 ### Status
 done
 
 ### Arbeitsstand
-Units auf dauerhafte Pfade ausgerichtet (Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db, flock bleibt unter /run/lock, Schreibrecht verifiziert). Dauerhafte DB per sqlite3 .backup verlustlos erstellt und verifiziert; click>=8.1 in pyproject.toml/uv.lock deklariert. systemd-analyze verify Exit 0; pytest 111 passed (nur Vorbestands-Fails); Live-Test: collect 672->694->694, 0 Duplikate, exakter Service-Kommandoaufruf Exit 0, doctor sauber.
+Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units installiert (Timer active, Linger=yes); isoliertes Venv angelegt, Root-.venv unveraendert; zwei Zyklen verifiziert (Exit 0); DB 696->763 requests, 0 Duplikate, integrity ok; Worktree entfernt; Deploy-Doku 95aafd9 committet; Backups mit SHA256SUMS. Dieser Commit schliesst ab.
 
 ### Vorgaben
-- Kein Merge nach master, keine Dienstaktivierung oder -neustarts (Auftrag: nur Merge-Vorbereitung).
-- Keine Datenloeschung ausserhalb der Retention; Quell-DB data/ai_observatory.db bleibt unveraendert.
-- click ist bestehende CLI-Laufzeit-Abhaengigkeit und wird in pyproject.toml/uv.lock deklariert (nicht neu erfunden); Regel 'keine neuen Dependencies' bleibt fuer tatsaechlich neue Bibliotheken gueltig.
-- tests/test_monitor_integration.py bleibt unveraendert (vorbestehender Bug monitor.py:52).
+- Keine Aenderungen an llama-swap oder anderen laufenden Diensten; ai-monitor.service/thermal guard und alter Root-.venv bleiben unangetastet.
+- Kein sudo (Passwort noetig) — deshalb User-Units mit Linger; keine sudo-Berechtigung erweitert.
+- Kein Push; data/ nicht committen; tests/test_monitor_integration.py unveraendert.
+- Sicherungen dauerhaft in ai-observatory/backups (chmod 700) mit SHA256SUMS; keine Datenloeschung ausserhalb der Retention.
+- Keine neuen Dependencies ohne Freigabe (click>=8.1 war bestehende Laufzeit-Abhaengigkeit).
 
 ### Dateien und Änderungen
-- deploy/systemd/aiobs-collect.service | Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db (expliziter dauerhafter DB-Pfad); Kommentare: dauerhafter Pfad = Haupt-Checkout, /run/lock beschreibbar (kein RuntimeDirectory noetig), uv-sync-Hinweis nach Merge.
-- pyproject.toml | click>=8.1 in dependencies ergaenzt.
-- uv.lock | per uv lock aktualisiert (Added click v8.5.1).
-- README.md | Produktionseinrichtung ergaenzt: dauerhafter DB-Pfad, Unit-Ausrichtung, venv-Neuanlage nach Merge (uv sync), produktiver CLI-Aufruf mit --db.
+- git:master | Fast-Forward-Merge ai-observatory-mvp -> master (1269593..d79fed8, 28 Dateien, +3708 Zeilen); nicht gepusht.
+- deploy/systemd/aiobs-collect.service | User-Unit-Modell (d79fed8): kein User=/Group=, flock -n %t/aiobs-collect.lock, kein network-online.target, WorkingDirectory=Repo-Root, isoliertes Venv, Environment=DATABASE_PATH, LC_ALL=C.
+- deploy/systemd/aiobs-collect.timer | OnBootSec=60, OnUnitActiveSec=1min, AccuracySec=10s, WantedBy=timers.target.
+- ai-observatory/.venv | isoliertes Produktions-Venv unter /mnt/ai-bulk/projects/ai-observatory/.venv (uv sync --frozen --no-dev); Root-.venv unangetastet.
+- ai-observatory/backups | dauerhafte Sicherungsablage (chmod 700): DB-Snapshots, Git-Bundle aller Refs, Unit-Kopien, SHA256SUMS-20261209-203926.txt.
+- deploy/DEPLOYMENT.md | neu: Installation, Verifikation, Update, Rollback, Sicherungen (Commit 95aafd9).
+- README.md | Einrichtung/Verifikation auf User-Units umgestellt, Verweis auf DEPLOYMENT.md (95aafd9).
+- git worktree | ai-observatory-mvp nach Abnahme entfernt; Branch bleibt als Referenz.
 
 ### Entscheidungen mit Grund
-- Dauerhafter DB-Pfad /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db: /mnt/ai-bulk root ist nicht beschreibbar, /mnt/ai-bulk/projects ist benutzereigene persistente Massenablage; DB liegt ausserhalb des Checkouts (Worktree-Entfernung nach Merge wirkt sich nicht aus).
-- flock bleibt unter /run/lock/aiobs-collect.lock: /run/lock ist world-writable (drwxrwxrwt, per tmpfiles dauerhaft angelegt), Schreibrecht fuer macdet per Schreibtest verifiziert; RuntimeDirectory daher nicht noetig.
-- DB-Uebernahme per sqlite3 .backup (online, Konsistent, Quelle unveraendert), danach Verifikation ueber Zeilenanzahlen + PRAGMA integrity_check + foreign_key_check + Index-Vorhandensein; keine Schema-Migration noetig (Dedup-Index liegt Quelle wie Ziel schon vor).
-- click in pyproject.toml deklariert: war nur Ad-hoc-Installation im venv; das Produktions-venv muss per uv sync reproduzierbar sein.
+- User-Units nach ~/.config/systemd/user/ mit Linger=yes, kein sudo; User=/Group= entfallen.
+- Lock %t/aiobs-collect.lock (User-Runtime /run/user/1000, benutzereigen) statt /run/lock; kein RuntimeDirectory= noetig.
+- network-online.target entfernt (im User-Manager nicht existent); OnBootSec=60 des Timers genuegt.
+- Dauerhafter DB-Pfad /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db ausserhalb des Checkouts.
+- Isoliertes Venv via UV_PROJECT_ENVIRONMENT-Override; Merge als Fast-Forward ohne Push; Worktree erst nach erfuellten Abnahmekriterien entfernen.
+- Handoff-Reihenfolge: Code committen, dann handoff.py write (erfasst Git-Status als Metadaten; getrackter Tree sauber).
 
 ### Prüfungen mit Ergebnis
-- pass | systemd-analyze verify deploy/systemd/aiobs-collect.service deploy/systemd/aiobs-collect.timer | Exit 0, keine Warnungen.
-- pass | uv run pytest | 111 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52).
-- pass | /run/lock-Schreibtest als macdet | touch + rm erfolgreich (/run/lock ist drwxrwxrwt).
-- pass | dauerhafte DB-Verifikation | requests=672, models=8, metrics=6 identisch zu Quelle; integrity_check ok; foreign_key_check sauber; idx_requests_dedup vorhanden.
-- pass | wiederholte Collects auf dauerhafter DB | 672->694 (+22 neue Requests)->694 (zweiter Lauf unveraendert); exakter Service-Kommandoaufruf (flock + Environment + WorkingDirectory) Exit 0, 696 Zeilen, 0 Duplikate ueber (request_id, timestamp).
-- pass | doctor auf dauerhafter DB | laeuft fehlerfrei; HIGH-/MEDIUM-Befunde sind Vorbestaende.
-- pass | Backups vor Aenderung | /tmp/opencode/backups/ai_observatory.db.bak-20261209-202422 sowie Unit-Backups aiobs-collect.{service,timer}.bak-20261209-202422.
+- pass | systemd-analyze verify (installierte Units) | Exit 0, keine Warnungen.
+- pass | Testsuite Haupt-Checkout | aiobs 101 passed; gesamt 118 passed / 7 failed — alle Vorbestaende, out of scope.
+- pass | CLI-Smoke | collect gegen Temp-DB /tmp/opencode/aiobs-smoke/smoke.db: 500 requests, 8 models, Exit 0.
+- pass | zwei automatische Zyklen | 20:50:29/20:51:33 UTC (exakt +64 s), Exit 0, Journal 'Gespeichert'.
+- pass | DB-Wachstum/Dedup | 696->761->763 requests; 0 Duplikate; idx_requests_dedup; integrity_check ok.
+- pass | Root-.venv unveraendert | pyvenv.cfg-Sha vorher=nachher; ai-monitor.service-Verhalten unveraendert.
+- pass | Worktree-Vorcheck | HEAD d79fed8 == master, getrackter Tree clean; data/ gesichert.
+- pass | Sicherungen | sha256-verifiziert; Git-Bundle verify ok; DB-Backup integrity ok.
 
 ### Quellen und Belege
-- deploy/systemd/aiobs-collect.service | Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db; ExecStart mit flock -n /run/lock/aiobs-collect.lock.
-- pyproject.toml | dependencies enthaelt click>=8.1; uv.lock: Added click v8.5.1.
-- README.md | Abschnitt 'Automatisierte Erhebung per systemd-Timer' mit dauerhaften Pfaden und Produktionseinrichtung.
-- db-production-20261209 | /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db: 696 Zeilen nach Live-Test, 0 Duplikate ueber (request_id, timestamp), integrity ok.
-- git:28da7e1 | Commit Merge-Vorbereitung auf Branch ai-observatory-mvp (4 Dateien: Service-Unit, pyproject.toml, uv.lock, README).
-- git:a804542 | Vorheriger Handoff-Checkpoint auf Branch ai-observatory-mvp.
+- git:d79fed8 | Merge + User-Unit-Umstellung; Doku-Commit 95aafd9; Branch ai-observatory-mvp zeigt auf d79fed8.
+- journal:aiobs-collect.service | Zyklen 20:50:29/20:51:33 UTC, Exit 0, 'Gespeichert'-Zeilen (journalctl --user).
+- systemd:aiobs-collect.timer | enabled + active; Linger=yes fuer macdet.
+- ai-observatory/ai_observatory.db | 763 requests, 8 models, 11 system_metrics; 0 Duplikate; integrity ok.
+- ai-observatory/backups | DB-Snapshots, Bundle ai-monitor-all-refs-20261209-203926, Unit-Kopien, SHA256SUMS-Manifest.
+- deploy/DEPLOYMENT.md | Installations-, Update- und Rollback-Anleitung.
+- tests/test_aiobs_deploy.py | 5/5 Deploy-Tests gruen nach Merge.
 
 ### Blocker
 
 ### Nächste Schritte
-- Nutzer entscheidet ueber Merge: Branch ai-observatory-mvp nach master mergen, Worktree entfernen, danach .venv im Produktivpfad per uv sync neu anlegen (DB-Pfad bleibt unberuehrt).
-- Nutzer entscheidet ueber Aktivierung: sudo cp deploy/systemd/aiobs-collect.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aiobs-collect.timer (Anleitung in README.md).
-- Optional: vorbestehenden Bug in monitor.py:52 (urllib.error.Timeout) separat fixen.
+- Kein Folgeauftrag offen. Optional (ausserhalb des Auftrags): vorbestehenden Bug monitor.py:52 (except urllib.error.Timeout) separat fixen.
 
 ### Wiederverwendbare Abläufe
-- Muster: Produktions-DB-Pfad ausserhalb des Checkouts waehlen (benutzereigene persistente Ablage) und per Environment=DATABASE_PATH in der Unit referenzieren; Quelle per sqlite3 .backup unveraendert lassen.
-- Muster: systemd-Units vor der Installation mit systemd-analyze verify <datei> pruefen (Exit 0 als Abnahmekriterium).
-- Muster: Service-ExecStart vor Aktivierung manuell simulieren (flock + Environment + WorkingDirectory), um den exakten Produktionsaufruf zu validieren.
-- Muster: Laufzeit-Abhaengigkeiten, die nur im venv installiert sind, vor Produktionssetzung in pyproject.toml deklarieren (uv lock), sonst ist das Produktions-venv nicht reproduzierbar.
+- Muster: Dauerhafter Betrieb ohne Root via User-Units + Linger=yes; Lock im benutzereigenen %t.
+- Muster: Isoliertes Produktions-Venv per UV_PROJECT_ENVIRONMENT uv sync --frozen --no-dev, ohne Root-.venv zu beruehren.
+- Muster: DB ausserhalb des Checkouts (Environment=DATABASE_PATH); Sicherungen datiert mit SHA256SUMS vor Changes.
+- Muster: pytest mit fremdem Venv nur ueber direktes Binary oder UV_PROJECT_ENVIRONMENT-Override.
 
 ### Git-Arbeitsstand
-- HEAD 28da7e1d91c96a4b5ad16c5ab928bcf283309a08 · ai-observatory-mvp
+- HEAD 95aafd976d6b5f00690f6285d76787d3124b2910 · master
+- ?? | AGENTS.md.before-20260601-152646
+- ?? | AGENTS.md.before-20260601-152710
+- ?? | AGENTS.md.before-20260601-152751
+- ?? | AGENTS.md.before-root-sudo-rule-20260620-133756
+- ?? | CLAUDE.md
+- ?? | RUNBOOK.md
+- ?? | dashboard.py
+- ?? | docs/benachrichtigungsstufen-20261115.md
+- ?? | docs/changes/2026-10-08-monitor-thermal-alerts.md
+- ?? | docs/changes/README.md
+- ?? | doit
+- ?? | fixed_dashboard.py
+- ?? | hud/collector.py
+- ?? | integration/README.md
+- ?? | integration/ollama_integration.py
+- ?? | interactive_dashboard.py
+- ?? | monitor.backup.20261018-175551.py
+- ?? | monitor.backup.20261018-180656.py
+- ?? | ollama-monitor/README.md
+- ?? | ollama-monitor/ollama_monitor.py
+- ?? | ollama-monitor/requirements.txt
+- ?? | ollama-monitor/service.py
+- ?? | realtime_dashboard.py
+- ?? | reports/ai-model-radar-20260620-143758.md
+- ?? | reports/ai-monitor-agents-final-check-20260620-133821.txt
+- ?? | reports/ai-monitor-agents-gap-check-20260620-133609.txt
+- ?? | reports/ai-monitor-agents-root-sudo-patch-20260620-133756.txt
+- ?? | reports/ai-monitor-agents-rules-check-20260620-133505.txt
+- ?? | reports/ai-monitor-safety-digest-20260620-133113.txt
+- ?? | reports/ai-monitor-safety-review-20260620-133039.txt
+- ?? | reports/opencode-preflight-20260620-132924.txt
+- ?? | scripts/prune_history.py
+- ?? | test_thermal_policy.py
+- ?? | tests/test_policy_integration.py
+- ?? | util/history_rotation.py
+- ?? | util/thermal_policy.py.backup
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
