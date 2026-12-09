@@ -27,18 +27,25 @@ def recent_timestamp(minutes_ago=5):
 
 
 def make_request(request_id=1, model="m1", status=200, duration_ms=100,
-                 input_tokens=10, cache_tokens=5, timestamp=None):
+                 input_tokens=10, cache_tokens=5, timestamp=None,
+                 output_tokens=20, prompt_per_second=None,
+                 tokens_per_second=None):
+    tokens = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_tokens": cache_tokens,
+    }
+    if prompt_per_second is not None:
+        tokens["prompt_per_second"] = prompt_per_second
+    if tokens_per_second is not None:
+        tokens["tokens_per_second"] = tokens_per_second
     return {
         "id": request_id,
         "timestamp": timestamp or recent_timestamp(),
         "model": model,
         "req_path": "/v1/chat/completions",
         "resp_status_code": status,
-        "tokens": {
-            "input_tokens": input_tokens,
-            "output_tokens": 20,
-            "cache_tokens": cache_tokens,
-        },
+        "tokens": tokens,
         "duration_ms": duration_ms,
         "has_capture": True,
         "metadata": {"fifo_priority": "0"},
@@ -88,17 +95,115 @@ class TestSlowRequests:
         assert by_id[2] == "medium"
         assert by_id[3] == "high"
 
+    def test_large_request_explained_by_token_volume_is_quiet(self, db_path):
+        """Große Anfrage, deren Dauer das Token-Volumen erklärt -> kein Befund.
+
+        Erwartete Rechenzeit: input/pps*1000 + output/tps*1000
+        = 10000/1000*1000 + 2000/100*1000 = 10000 + 20000 = 30000 ms.
+        34000 ms liegt innerhalb der Toleranz (30000 * 1.25 + 5000 = 42500 ms).
+        """
+        insert_requests(db_path, [
+            make_request(1, duration_ms=34_000, input_tokens=10_000,
+                         output_tokens=2_000, prompt_per_second=1000.0,
+                         tokens_per_second=100.0),
+        ])
+        slow = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                if f["type"] == "slow_request"]
+        assert slow == []
+
+    def test_unexplained_overhead_is_flagged_with_details(self, db_path):
+        """Dauer deutlich über erwarteter Rechenzeit -> Befund mit Overhead.
+
+        Erwartete Rechenzeit 30000 ms; tatsächliche Dauer 70000 ms liegt
+        über der Toleranzgrenze von 42500 ms.
+        """
+        insert_requests(db_path, [
+            make_request(1, duration_ms=70_000, input_tokens=10_000,
+                         output_tokens=2_000, prompt_per_second=1000.0,
+                         tokens_per_second=100.0),
+        ])
+        slow = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                if f["type"] == "slow_request"]
+        assert len(slow) == 1
+        assert slow[0]["severity"] == "high"
+        assert slow[0]["details"]["expected_compute_ms"] == 30_000
+        assert slow[0]["details"]["overhead_ms"] == 40_000
+
+    def test_load_time_overhead_is_flagged(self, db_path):
+        """Overhead durch (Modell-)Ladezeit: normale Raten, lange Dauer.
+
+        Erwartete Rechenzeit: 100/100*1000 + 500/100*1000 = 1000 + 5000
+        = 6000 ms; 45000 ms tatsächlich -> 39000 ms Overhead (z. B.
+        Kaltstart/Modell-Ladezeit) -> Befund.
+        """
+        insert_requests(db_path, [
+            make_request(1, duration_ms=45_000, input_tokens=100,
+                         output_tokens=500, prompt_per_second=100.0,
+                         tokens_per_second=100.0),
+        ])
+        slow = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                if f["type"] == "slow_request"]
+        assert len(slow) == 1
+        assert slow[0]["details"]["overhead_ms"] == 39_000
+
 
 class TestCacheLoss:
-    def test_detects_missing_cache_tokens(self, db_path):
+    def test_session_continuation_without_cache_is_flagged(self, db_path):
+        """Fortsetzung derselben Sitzung ohne Cache -> Befund."""
         insert_requests(db_path, [
-            make_request(1, input_tokens=100, cache_tokens=0),
-            make_request(2, input_tokens=100, cache_tokens=50),
+            make_request(1, input_tokens=2_000, cache_tokens=1_500,
+                         timestamp=recent_timestamp(minutes_ago=10)),
+            make_request(2, input_tokens=2_000, cache_tokens=0,
+                         timestamp=recent_timestamp(minutes_ago=5)),
         ])
-        findings = DiagnosticEngine().run_diagnostics(db_path)
-        cache = [f for f in findings if f["type"] == "cache_loss"]
+        cache = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                 if f["type"] == "cache_loss"]
         assert len(cache) == 1
-        assert cache[0]["details"]["request_id"] == 1
+        assert cache[0]["details"]["request_id"] == 2
+
+    def test_first_request_without_cache_is_quiet(self, db_path):
+        """Erster Request einer Sitzung hat legitimerweise keinen Cache."""
+        insert_requests(db_path, [
+            make_request(1, input_tokens=2_000, cache_tokens=0),
+        ])
+        cache = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                 if f["type"] == "cache_loss"]
+        assert cache == []
+
+    def test_small_request_without_cache_is_quiet(self, db_path):
+        """Kleine Anfragen erzeugen keinen wiederverwendbaren Prefix-Cache."""
+        insert_requests(db_path, [
+            make_request(1, input_tokens=2_000, cache_tokens=1_500,
+                         timestamp=recent_timestamp(minutes_ago=10)),
+            make_request(2, input_tokens=100, cache_tokens=0,
+                         timestamp=recent_timestamp(minutes_ago=5)),
+        ])
+        cache = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                 if f["type"] == "cache_loss"]
+        assert cache == []
+
+    def test_other_model_does_not_count_as_session(self, db_path):
+        """Cache-Aktivität eines anderen Modells ist keine Sitzungsbasis."""
+        insert_requests(db_path, [
+            make_request(1, model="m1", input_tokens=2_000, cache_tokens=1_500,
+                         timestamp=recent_timestamp(minutes_ago=10)),
+            make_request(2, model="m2", input_tokens=2_000, cache_tokens=0,
+                         timestamp=recent_timestamp(minutes_ago=5)),
+        ])
+        cache = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                 if f["type"] == "cache_loss"]
+        assert cache == []
+
+    def test_cache_still_active_is_quiet(self, db_path):
+        insert_requests(db_path, [
+            make_request(1, input_tokens=2_000, cache_tokens=1_500,
+                         timestamp=recent_timestamp(minutes_ago=10)),
+            make_request(2, input_tokens=2_000, cache_tokens=1_800,
+                         timestamp=recent_timestamp(minutes_ago=5)),
+        ])
+        cache = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                 if f["type"] == "cache_loss"]
+        assert cache == []
 
 
 class TestModelStatus:
@@ -109,19 +214,31 @@ class TestModelStatus:
         assert any(f["severity"] == "high" and f["details"]["model"] == "m1"
                    for f in status_findings)
 
-    def test_unloaded_with_recent_requests_is_medium(self, db_path):
+    def test_unloaded_is_normal_idle_behavior(self, db_path):
+        """'unloaded' ist das normale Idle-Verhalten von llama-swap.
+
+        Auch bei Nachfrage im Zeitfenster wird ein entladenes Modell nicht
+        als Fehler gewertet (normale Modellentladung nach Inaktivität).
+        """
         insert_models(db_path, [make_model("m1", "unloaded")])
         insert_requests(db_path, [make_request(1, model="m1")])
         findings = DiagnosticEngine().run_diagnostics(db_path)
         status_findings = [f for f in findings if f["type"] == "model_status"]
-        assert any(f["severity"] == "medium" and f["details"]["model"] == "m1"
-                   for f in status_findings)
+        assert status_findings == []
 
     def test_unloaded_without_requests_is_quiet(self, db_path):
         insert_models(db_path, [make_model("m1", "unloaded")])
         findings = DiagnosticEngine().run_diagnostics(db_path)
         status_findings = [f for f in findings if f["type"] == "model_status"]
         assert status_findings == []
+
+    def test_unexpected_status_with_requests_is_medium(self, db_path):
+        insert_models(db_path, [make_model("m1", "crashed")])
+        insert_requests(db_path, [make_request(1, model="m1")])
+        findings = DiagnosticEngine().run_diagnostics(db_path)
+        status_findings = [f for f in findings if f["type"] == "model_status"]
+        assert any(f["severity"] == "medium" and f["details"]["model"] == "m1"
+                   for f in status_findings)
 
 
 class TestMemoryUsage:

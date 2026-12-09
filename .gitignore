@@ -12,6 +12,7 @@ __pycache__/
 
 # Runtime state
 state/
+data/
 history/*.jsonl
 history/snapshots/*.tar.gz
 history/snapshots/*.patch

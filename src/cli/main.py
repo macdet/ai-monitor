@@ -112,18 +112,41 @@ def collect(ctx: click.Context) -> None:
     click.echo(f"Gespeichert: {json.dumps(stats)}")
 
 
+def _severity_counts(diagnostics: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Anzahl der Befunde pro Schweregrad."""
+    counts = {"high": 0, "medium": 0, "low": 0}
+    for finding in diagnostics:
+        severity = finding.get('severity', 'low')
+        counts[severity] = counts.get(severity, 0) + 1
+    return counts
+
+
 def _print_diagnostics(diagnostics: List[Dict[str, Any]]) -> None:
-    """Diagnosen nach Schweregrad sortiert ausgeben."""
+    """Diagnosen nach Schweregrad sortiert ausgeben (HIGH zuerst).
+
+    Alle Befunde und die Zusammenfassung gehen nach stdout, damit die
+    Einzelaufstellung auch bei getrennten Streams (Pipe/Umleitung) nicht
+    verloren geht — nur die Anzahl zu sehen ist nicht hilfreich.
+    """
     if not diagnostics:
         click.echo("Keine Diagnosebefunde.")
         return
+
     ordered = sorted(
         diagnostics,
-        key=lambda d: SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
+        key=lambda d: (
+            SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
+            d.get('type', ''),
+        ),
     )
     for finding in ordered:
         click.echo(f"[{finding['severity'].upper():6s}] {finding['type']}: "
                    f"{finding['message']}")
+
+    counts = _severity_counts(diagnostics)
+    click.echo("")
+    click.echo(f"Zusammenfassung: {counts['high']} HIGH, "
+               f"{counts['medium']} MEDIUM, {counts['low']} LOW")
 
 
 @main.command()
@@ -170,7 +193,10 @@ def doctor(ctx: click.Context, hours: int) -> None:
 
     high = [d for d in diagnostics if d.get('severity') == 'high']
     if high:
-        click.echo(f"\n{len(high)} Befund(e) mit Schweregrad HIGH.", err=True)
+        # Hinweis nach stdout (nicht stderr), damit Anzahl und Einzelaufstellung
+        # zusammen sichtbar bleiben; Exit-Code signalisiert die HIGH-Befunde.
+        click.echo(f"{len(high)} Befund(e) mit Schweregrad HIGH "
+                   f"(siehe Liste oben, Exit-Code 1).")
         sys.exit(1)
 
 
@@ -197,6 +223,14 @@ def report(ctx: click.Context, hours: int, as_json: bool) -> None:
     output_tokens = sum(r['output_tokens'] or 0 for r in requests)
     cache_tokens = sum(r['cache_tokens'] or 0 for r in requests)
 
+    # Diagnosen mit aufnehmen (HIGH zuerst sortiert)
+    diagnostics = DiagnosticEngine().run_diagnostics(db_path, hours_back=hours)
+    ordered_diagnostics = sorted(
+        diagnostics,
+        key=lambda d: SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
+    )
+    counts = _severity_counts(diagnostics)
+
     result: Dict[str, Any] = {
         "zeitfenster_stunden": hours,
         "requests_gesamt_in_db": stats['requests'],
@@ -208,6 +242,14 @@ def report(ctx: click.Context, hours: int, as_json: bool) -> None:
         "durchschnitt_dauer_ms": round(sum(durations) / len(durations), 1) if durations else None,
         "durchschnitt_tokens_pro_sekunde": round(sum(tps) / len(tps), 1) if tps else None,
         "datenbank": stats,
+        "diagnostik": {
+            "zusammenfassung": {
+                "high": counts['high'],
+                "medium": counts['medium'],
+                "low": counts['low'],
+            },
+            "befunde": ordered_diagnostics,
+        },
     }
 
     if as_json:
@@ -222,6 +264,8 @@ def report(ctx: click.Context, hours: int, as_json: bool) -> None:
                f"/ {cache_tokens} cache")
     click.echo(f"Ø Dauer:            {result['durchschnitt_dauer_ms'] or '–'} ms")
     click.echo(f"Ø Tokens/s:         {result['durchschnitt_tokens_pro_sekunde'] or '–'}")
+    click.echo(f"Diagnose:           {counts['high']} HIGH, {counts['medium']} MEDIUM, "
+                f"{counts['low']} LOW (Details: --json)")
     click.echo(f"Datenbank:          {stats['requests']} Requests, "
                f"{stats['models']} Modelle, {stats['system_metrics']} Messungen")
 

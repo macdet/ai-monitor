@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from src.config import (
+    ACTIVITY_LIMIT,
     COLLECTOR_MAX_RETRIES,
     LLAMASWAP_TIMEOUT,
     LLAMASWAP_URL,
@@ -106,8 +107,13 @@ class LlamaSwapCollector:
             return data.get("data", [])
         return []
 
-    def get_activity(self, limit: int = 100) -> List[Dict]:
-        """Abholen der Aktivitätsdaten."""
+    def get_activity(self, limit: int = ACTIVITY_LIMIT) -> List[Dict]:
+        """Abholen der Aktivitätsdaten.
+
+        Der Default kommt aus der Konfiguration (ACTIVITY_LIMIT, aktuell 500):
+        Die API liefert ohne Parameter nur 25 Requests; limit=1000 wurde live
+        als serverseitig unzulässig beobachtet (leere Antwort).
+        """
         data = self._get_json("/api/metrics/activity", params={"limit": limit})
         if isinstance(data, dict):
             return data.get("data", [])

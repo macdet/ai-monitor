@@ -138,6 +138,48 @@ class TestDoctor:
             result = runner.invoke(main, ["--db", db_path, "doctor"])
         assert result.exit_code == 1
 
+    def test_high_findings_listed_individually_with_summary(self, runner, db_path):
+        """Regression: HIGH-Befunde werden einzeln aufgelistet und die
+        Anzahl pro Schweregrad im stdout zusammengefasst (nicht nur auf
+        stderr), damit Details nicht verloren gehen."""
+        insert_requests(db_path, [
+            {
+                "id": 99,
+                "timestamp": "2026-12-09T17:00:00Z",
+                "model": "m1",
+                "req_path": "/v1/chat/completions",
+                "resp_status_code": 500,
+                "tokens": {},
+                "duration_ms": 10,
+                "has_capture": False,
+                "metadata": {},
+            },
+            {
+                "id": 98,
+                "timestamp": "2026-12-09T17:01:00Z",
+                "model": "m1",
+                "req_path": "/v1/chat/completions",
+                "resp_status_code": 404,
+                "tokens": {},
+                "duration_ms": 10,
+                "has_capture": False,
+                "metadata": {},
+            },
+        ])
+        mock_collector = self._mock_collector(
+            [{"id": "m1", "status": {"value": "loaded"}}])
+        with patch("src.collectors.llamaswap_collector.LlamaSwapCollector",
+                   return_value=mock_collector):
+            result = runner.invoke(main, ["--db", db_path, "doctor"])
+        assert result.exit_code == 1
+        # beide Befunde einzeln sichtbar (Request-IDs in den Meldungen)
+        assert "Request 99" in result.output
+        assert "Request 98" in result.output
+        # Zusammenfassung mit Anzahl pro Schweregrad im stdout
+        assert "Zusammenfassung: 1 HIGH, 1 MEDIUM, 0 LOW" in result.output
+        # HIGH steht vor MEDIUM (Sortierung)
+        assert result.output.index("HIGH") < result.output.index("MEDIUM")
+
 
 class TestReport:
     def test_text_report(self, runner, db_path):
@@ -153,6 +195,35 @@ class TestReport:
         data = json.loads(result.output)
         assert data["requests_im_zeitfenster"] == 1
         assert data["input_tokens"] == 10
+
+    def test_json_report_contains_diagnostics(self, runner, db_path):
+        """Diagnosen sind im JSON-Report enthalten (HIGH zuerst sortiert)."""
+        insert_requests(db_path, [{
+            "id": 99,
+            "timestamp": "2026-12-09T17:00:00Z",
+            "model": "m1",
+            "req_path": "/v1/chat/completions",
+            "resp_status_code": 500,
+            "tokens": {},
+            "duration_ms": 10,
+            "has_capture": False,
+            "metadata": {},
+        }])
+        result = runner.invoke(main, ["--db", db_path, "report", "--json"])
+        assert result.exit_code == 0
+        data = json.loads(result.output)
+        assert "diagnostik" in data
+        assert data["diagnostik"]["zusammenfassung"]["high"] == 1
+        befunde = data["diagnostik"]["befunde"]
+        assert len(befunde) >= 1
+        assert befunde[0]["type"] == "http_error"
+        assert befunde[0]["details"]["request_id"] == 99
+
+    def test_text_report_mentions_diagnose(self, runner, db_path):
+        seed(db_path)
+        result = runner.invoke(main, ["--db", db_path, "report"])
+        assert result.exit_code == 0
+        assert "Diagnose:" in result.output
 
 
 class TestExport:

@@ -13,6 +13,11 @@ POLLING_INTERVAL = int(os.getenv("POLLING_INTERVAL", "30"))
 # Maximal zu speichernde Requests
 MAX_REQUESTS = int(os.getenv("MAX_REQUESTS", "10000"))
 
+# Anzahl Requests pro Erhebungszyklus von /api/metrics/activity.
+# API-Default ohne Parameter ist 25; limit=500 wurde live verifiziert,
+# limit=1000 liefert serverseitig eine leere Liste (defensiv bleiben).
+ACTIVITY_LIMIT = int(os.getenv("ACTIVITY_LIMIT", "500"))
+
 # HTTP-Timeout pro Anfrage in Sekunden
 LLAMASWAP_TIMEOUT = float(os.getenv("LLAMASWAP_TIMEOUT", "10"))
 

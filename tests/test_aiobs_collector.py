@@ -149,3 +149,76 @@ class TestCollectAll:
                           return_value=make_response({"data": []})) as mock_get:
             collector.get_activity(limit=7)
         assert mock_get.call_args.kwargs["params"] == {"limit": 7}
+
+    def test_get_activity_default_limit_from_config(self, collector):
+        """Ohne explizites limit gilt der konfigurierte ACTIVITY_LIMIT-Wert."""
+        from src.config import ACTIVITY_LIMIT
+        with patch.object(collector.session, "get",
+                          return_value=make_response({"data": []})) as mock_get:
+            collector.get_activity()
+        assert mock_get.call_args.kwargs["params"] == {"limit": ACTIVITY_LIMIT}
+
+
+class TestDedupAcrossCollectRuns:
+    """Regression: Zwei aufeinanderfolgende collect-Läufe mit überlappenden
+    Requests dürfen keine Duplikate erzeugen (Dedup über request_id-UNIQUE)."""
+
+    @staticmethod
+    def _activity(request_id: int):
+        return {
+            "id": request_id,
+            "timestamp": "2026-12-09T17:00:00Z",
+            "model": "m1",
+            "req_path": "/v1/chat/completions",
+            "resp_status_code": 200,
+            "tokens": {"input_tokens": 10, "output_tokens": 20,
+                       "cache_tokens": 5},
+            "duration_ms": 100,
+            "has_capture": True,
+            "metadata": {"fifo_priority": "0"},
+        }
+
+    @staticmethod
+    def _snapshot(request_ids):
+        return {
+            "models": [{"id": "m1", "created": 1, "owned_by": "llama-swap",
+                        "status": {"value": "loaded"}}],
+            "activity": [TestDedupAcrossCollectRuns._activity(i)
+                         for i in request_ids],
+            "system_metrics": {"llamaswap_memory_total_bytes": 1.0},
+            "stats": {},
+            "timestamp": "2026-12-09T17:00:00+00:00",
+        }
+
+    def test_two_runs_with_overlap_no_duplicates(self, tmp_path):
+        from src.collectors.collector import AIObservatoryCollector
+        from src.database.schema import get_db_stats
+
+        db_path = str(tmp_path / "dedup.db")
+        mock_ls = MagicMock()
+        # Lauflieferu 1: Requests 1-3; Lauflauf 2: überlappend 3-5
+        mock_ls.collect_all.side_effect = [
+            self._snapshot([1, 2, 3]),
+            self._snapshot([3, 4, 5]),
+        ]
+        collector = AIObservatoryCollector(db_path=db_path,
+                                           llamaswap_collector=mock_ls)
+        collector.collect_and_store()
+        collector.collect_and_store()
+
+        assert get_db_stats(db_path)["requests"] == 5
+
+    def test_two_identical_runs_store_once(self, tmp_path):
+        from src.collectors.collector import AIObservatoryCollector
+        from src.database.schema import get_db_stats
+
+        db_path = str(tmp_path / "dedup2.db")
+        mock_ls = MagicMock()
+        snapshot = self._snapshot([1, 2, 3])
+        mock_ls.collect_all.side_effect = [snapshot, snapshot]
+        collector = AIObservatoryCollector(db_path=db_path,
+                                           llamaswap_collector=mock_ls)
+        collector.collect_and_store()
+        collector.collect_and_store()
+
+        assert get_db_stats(db_path)["requests"] == 3
