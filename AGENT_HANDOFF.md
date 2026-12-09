@@ -2,68 +2,67 @@
 ## Arbeitsübergabe
 
 ### Ziel
-AI Observatory Diagnosequalität verbessert: Doctor zeigt alle Befunde einzeln auf stdout, slow_request/cache_loss/model_status bewertet kontextbewusst und ohne Fehlalarme bei normalen llama-swap-Modellentladungen; Diagnosen im JSON-Report.
+AI Observatory: VRAM-Messwerte gegen rocm-smi verifiziert und korrigiert, Diagnose trennt aktuelle/historische Befunde, MODEL_MISMATCH-Fehlalarme beseitigt, wiederkehrende Befunde gruppiert, Doctor kompakt mit Handlungsempfehlungen (--verbose fuer Details).
 
 ### Abnahmekriterium
-Testsuite gruen (75/75), Doctor-Einzelaufstellung verifiziert (HIGH zuerst, Anzahl pro Stufe auf stdout), Dedup ueber zwei collect-Laeufe live bestaetigt, report --json enthaelt Diagnostik, Commit im Feature-Branch, Handoff aktualisiert.
+Testsuite gruen (72/72 aiobs-Tests), VRAM-Werte live gegen rocm-smi bestaetigt, Doctor-Kompaktmodus + --verbose live verifiziert, gpt-6.2-sol-Fehlalarm entfaellt, Commit im Feature-Branch, Handoff aktualisiert. Kein Merge nach master.
 
 ### Status
 done
 
 ### Arbeitsstand
-Alle vier Aufgaben erfuellt: (1) Doctor-Ausgabe repariert - Einzelaufstellung und HIGH-Zusammenfassung beide auf stdout, nach Schweregrad sortiert; (2) slow_request nur bei echtem Overhead ueber erwarteter Rechenzeit (input/pps + output/tps, live 48/48 verifiziert); (3) cache_loss nur bei Sitzungsfortsetzung desselben Modells >=500 Input-Tokens; model_status wertet 'unloaded' nicht mehr; (4) ACTIVITY_LIMIT=500 (limit=1000 liefert serverseitig 0). Commit e995560.
+Alle fünf Aufgaben erfuellt: VRAM-Parser-Fix (Label-Werte mit Leerzeichen -> Parser _parse_prom_line), Befund-Gruppierung, current/historical-Trennung, MODEL_MISMATCH nur bei erfolgreichen Requests, Doctor-Kompaktmodus mit Empfehlungen. 72 Tests gruen, Live-Test bestanden, Commit 05dc638.
 
 ### Vorgaben
 - AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine unrelated Files aendern.
 - Kein Merge nach master, kein Dienstneustart, handoff.py-Skill-Script nicht geaendert.
-- Normale llama-swap-Modellentladungen sind kein Fehler; Cache-Verluste nur bei vergleichbaren Anfragen derselben Sitzung.
-- Keine neuen Dependencies; data/ (Nutzer-DB) nicht committen, jetzt via .gitignore ausgeschlossen.
+- Keine neuen Dependencies; data/ (Nutzer-DB) nicht committen.
+- tests/test_monitor_integration.py bleibt unveraendert (vorbestehender Bug monitor.py:52).
 
 ### Dateien und Änderungen
-- src/diagnostic/engine.py | slow_request: _expected_compute_ms aus Token-Raten, Befund nur bei Dauer > erwartet*1.25+5000ms; cache_loss sitzungsbasiert; model_status: 'unloaded' kein Befund.
-- src/cli/main.py | _print_diagnostics mit stdout-Zusammenfassung pro Schweregrad; doctor-High-Hinweis auf stdout; report --json mit diagnostik.befunde + zusammenfassung, Textreport mit Diagnose-Zeile.
-- src/config.py + src/collectors/llamaswap_collector.py | ACTIVITY_LIMIT=500 als Default fuer get_activity (API liefert ohne Parameter nur 25, limit=1000 -> 0).
-- tests/test_aiobs_diagnostic.py | neue Semantik: kontextbewusste slow_request-Tests, sitzungsbasierter cache_loss, unloaded-Test ersetzt.
-- tests/test_aiobs_cli.py | Regressionstests: Doctor-Einzelaufstellung mit Anzahl pro Stufe, report --json Diagnostik, Textreport-Diagnose.
-- tests/test_aiobs_collector.py | Activity-Limit-Defaults + Dedup ueber zwei collect-Laeufe (Ueberlappung und identische Laeufe).
-- .gitignore | data/ ergaenzt (Nutzer-DB nicht versionieren).
+- src/collectors/llamaswap_collector.py | _parse_prom_line: Regex + quote-/escape-bewusstes Schliessen des Label-Blocks; get_system_metrics nutzt ihn (Fix: GPU-Metriken waren konstant 31).
+- src/diagnostic/engine.py | Gruppierung wiederkehrender Befunde, status current/historical (_mark_status, current_window_hours), model_mismatch nur bei Status < 400, ACTION_HINTS je Befundtyp, 4xx-Hinweis von 404 getrennt.
+- src/cli/main.py | Doctor: Abschnitte 'Aktuelle Probleme'/'Historische Befunde', Empfehlung je Befund, --verbose fuer volle Details, --current-hours; Report-JSON-Zusammenfassung um aktuell/historisch erweitert.
+- tests/test_aiobs_diagnostic.py | Neue Tests: Gruppierung pro Modell, current/historical, Mismatch-Regression (404 zaehlt nicht), Empfehlungen, Frischefenster konfigurierbar.
+- tests/test_aiobs_cli.py | Doctor-Formattests (Abschnitte, Empfehlung, --verbose-Details), Report-JSON mit aktuell/historisch.
 
 ### Entscheidungen mit Grund
-- Token-Semantik live verifiziert: input/pps*1000 + output/tps*1000 ~= duration_ms (48/48); input_tokens sind die nicht-gecachten Tokens.
-- slow_request-Befund nur bei echtem Overhead: reine Token-Volumen-Erklaerung unterdrueckt den Befund (Fehlalarme 2290/2265 entfielen).
-- Sitzungs-Naeherung fuer cache_loss, da keine Sitzungs-ID in den Rohdaten existiert: 'zuletzt aktive Cache-Tokens pro Modell'.
-- 'unloaded' ist normales Idle-Verhalten von llama-swap: nur 'error' (high) und unerwartete Statuswerte (medium) werden bewertet.
-- ACTIVITY_LIMIT=500 defensiv gewaehlt: limit=1000 liefert serverseitig 0 Requests.
+- VRAM-Bug-Ursache: Prometheus-Label-Werte mit Leerzeichen; naive split() in get_system_metrics lieferte '31' -> alle GPU-Metriken in DB falsch (31) und VRAM-100%-Fehlalarme.
+- MODEL_MISMATCH-Fehlalarm-Ursache: gpt-6.2-sol hatte 6x404 (Client-Tippfehler), die bereits http_error abdecken; Mismatch zaehlt jetzt nur erfolgreiche Requests.
+- Nicht parsebare/fehlende Zeitstempel gelten als 'historical', damit unbekannte Daten fälschlich als aktuell gelten.
+- Model-Status-Befunde sind immer 'current' (aktueller Zustand); memory_usage folgt dem Frische-Stempel der Messung.
+- example_request_ids in DB-Reihenfolge (neuester zuerst), max. 5 IDs.
 
 ### Prüfungen mit Ergebnis
-- pass | pytest tests/test_aiobs_*.py | 75 passed in 0.16s.
-- pass | doctor gegen Nutzer-DB (Reproduktionsfall) | Einzelaufstellung auf stdout, HIGH zuerst, 'Zusammenfassung: 4 HIGH, 8 MEDIUM, 0 LOW', Exit-Code 1.
-- pass | report --json | diagnostik.zusammenfassung high=4 medium=8, befunde sortiert (http_error/slow_request zuerst).
-- pass | collect mit ACTIVITY_LIMIT=500 live | 500 Requests, 8 Modelle gespeichert, 0.08s Wandzeit.
-- pass | Dedup live | zweiter collect-Lauf: weiter 500 Requests, nur 1 echte neue Anfrage (501 gesamt).
-- fail | pytest tests/test_monitor_integration.py | 4 Fehler wegen vorbestehendem Bug monitor.py:52 (urllib.error.Timeout); nicht MVP-relevant, unveraendert gelassen.
+- pass | pytest tests/test_aiobs_diagnostic.py tests/test_aiobs_cli.py tests/test_aiobs_collector.py | 72 passed.
+- pass | pytest tests/ | 98 passed, 4 failed nur in test_monitor_integration.py (vorbestehender Bug monitor.py:52, bewusst nicht geaendert).
+- pass | collect live | GPU-Werte jetzt echt: 22785556480/25753026560 Bytes (88.5%), deckt sich mit rocm-smi (25753026560 gesamt).
+- pass | doctor live | Aktuelle/Historisch getrennt (7 aktuell, 2 historisch), Empfehlungen sichtbar, VRAM-Befund 88.5% (medium), kein MODEL_MISMATCH fuer gpt-6.2-sol, Exit 1 wegen 3 HIGH.
+- pass | doctor --verbose live | Detailzeilen (count/example_request_ids/Status) appended.
+- pass | report --json live | zusammenfassung: high=3 medium=5 low=1, aktuell=7 historisch=2.
 
 ### Quellen und Belege
-- git:e995560 | Diagnosequalitaets-Commit auf Branch ai-observatory-mvp (8 Dateien, +465/-59).
-- tests/test_aiobs_cli.py | Doctor-Regression: test_high_findings_listed_individually_with_summary.
-- tests/test_aiobs_collector.py | Dedup-Regression: TestDedupAcrossCollectRuns.
-- tests/test_aiobs_diagnostic.py | Nachweis kontextbewusste slow_request- und sitzungsbasierter cache_loss-Logik.
+- git:05dc638 | Commit auf Branch ai-observatory-mvp (5 Dateien, +587/-102).
+- data/ai_observatory.db | system_metrics-Zeile 2026-12-09T19:43:39Z: gpu_used=22785556480, gpu_total=25753026560 (vorher 31).
+- tests/test_aiobs_diagnostic.py | TestModelMismatch::test_failed_requests_do_not_count_as_mismatch (gpt-6.2-sol-Regression).
+- tests/test_aiobs_cli.py | TestDoctor::test_compact_output_separates_current_and_historical + test_verbose_shows_finding_details.
 
 ### Blocker
 
 ### Nächste Schritte
-- Branch ai-observatory-mvp nach Review nach master mergen (nicht automatisch, master ist 40 Commits vor origin/master).
+- Branch ai-observatory-mvp nach Review nach master mergen (nicht automatisch; Auftraggeber hat explizit 'kein Merge' verlangt).
+- Optional: alte fehlerhafte GPU-Metrik-Zeilen (Wert 31) in data/ai_observatory.db bereinigen oder per collect neu anreichern lassen.
 - Optional: systemd-Timer fuer regelmaessigen 'aiobs collect' einrichten.
-- Optional: vorbestehenden Bug in monitor.py (urllib.error.Timeout) separat fixen.
-- Optional: Diagnose-Schwellwerte bei Bedarf anhand der Live-Daten (8 HIGH bei 500 Requests) nachkalibrieren.
+- Optional: vorbestehenden Bug in monitor.py:52 (urllib.error.Timeout) separat fixen.
 
 ### Wiederverwendbare Abläufe
-- Muster: erwartete Rechenzeit aus beobachteten Token-Raten ableiten und nur echten Overhead melden (engine.py _expected_compute_ms).
-- Muster: JSON-Entwurf (draft -> modify -> stdin an write) fuer deterministische Handoff-Updates ohne Skill-Aenderung.
-- API-Limit-Verifikation vor Default-Wahl: limit-Parameter stufenweise gegen Live-Instanz testen (25/500/1000-Verhalten).
+- Muster: externe Rohwerte immer gegen eine zweite Quelle verifizieren (rocm-smi vs. DB) - hat den konstanten '31'-Parser-Fehler aufgedeckt.
+- Muster: Prometheus-Textformat nie per split() parsen, sondern quote-bewusst (Labels duerfen Leerzeichen enthalten).
+- Muster: Fehlalarm-Analyse vor Regel-Aenderung: pruefen, ob ein andere Regel denselben Fall bereits abdeckt (404 -> http_error).
+- Muster: JSON-Entwurf (draft -> modify -> stdin an write) fuer deterministische Handoff-Updates.
 
 ### Git-Arbeitsstand
-- HEAD e995560fdd88d1fd503c2dfd20f5c21aefc2b82f · ai-observatory-mvp
+- HEAD 05dc638906bb4fa65407057557147f63b33ea89b · ai-observatory-mvp
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
