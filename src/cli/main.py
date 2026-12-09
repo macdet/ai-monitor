@@ -121,8 +121,42 @@ def _severity_counts(diagnostics: List[Dict[str, Any]]) -> Dict[str, int]:
     return counts
 
 
-def _print_diagnostics(diagnostics: List[Dict[str, Any]]) -> None:
-    """Diagnosen nach Schweregrad sortiert ausgeben (HIGH zuerst).
+def _status_counts(diagnostics: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Anzahl der Befunde nach Frische (current/historical)."""
+    counts = {"current": 0, "historical": 0}
+    for finding in diagnostics:
+        status = finding.get('status', 'historical')
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def _format_finding(finding: Dict[str, Any]) -> List[str]:
+    """Kompakte Darstellung eines Befunds (eine Kopfzeile + Empfehlung)."""
+    lines = [f"[{finding['severity'].upper():6s}] {finding['type']}: "
+             f"{finding['message']}"]
+    recommendation = finding.get('recommendation')
+    if recommendation:
+        lines.append(f"{'':13s}→ Empfehlung: {recommendation}")
+    return lines
+
+
+def _format_finding_verbose(finding: Dict[str, Any]) -> List[str]:
+    """Vollständige Detaildarstellung eines Befunds (--verbose)."""
+    lines = _format_finding(finding)
+    lines.append(f"{'':13s}Status: {finding.get('status', '?')}")
+    for key, value in sorted((finding.get('details') or {}).items()):
+        lines.append(f"{'':13s}{key}: {value}")
+    return lines
+
+
+def _print_diagnostics(diagnostics: List[Dict[str, Any]],
+                       verbose: bool = False) -> None:
+    """Diagnosen kompakt ausgeben: aktuelle und historische Probleme getrennt.
+
+    - Sortierung nach Schweregrad (HIGH zuerst), jeweils innerhalb der Abschnitte.
+    - Wiederkehrende Befunde sind bereits in der Engine gruppiert (count/last_seen).
+    - Jeder Befund enthält eine konkrete Handlungsempfehlung.
+    - --verbose haengt die vollstaendigen Details jedes Befunds an.
 
     Alle Befunde und die Zusammenfassung gehen nach stdout, damit die
     Einzelaufstellung auch bei getrennten Streams (Pipe/Umleitung) nicht
@@ -132,28 +166,52 @@ def _print_diagnostics(diagnostics: List[Dict[str, Any]]) -> None:
         click.echo("Keine Diagnosebefunde.")
         return
 
-    ordered = sorted(
-        diagnostics,
-        key=lambda d: (
-            SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
-            d.get('type', ''),
-        ),
+    formatter = _format_finding_verbose if verbose else _format_finding
+    sort_key = lambda d: (  # noqa: E731
+        SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
+        d.get('type', ''),
     )
-    for finding in ordered:
-        click.echo(f"[{finding['severity'].upper():6s}] {finding['type']}: "
-                   f"{finding['message']}")
+
+    current = sorted((d for d in diagnostics
+                      if d.get('status') == 'current'), key=sort_key)
+    historical = sorted((d for d in diagnostics
+                         if d.get('status') != 'current'), key=sort_key)
+
+    click.echo("-- Aktuelle Probleme " + "-" * 40)
+    if current:
+        for finding in current:
+            for line in formatter(finding):
+                click.echo(line)
+    else:
+        click.echo("Keine aktuellen Probleme im Frischefenster.")
+
+    click.echo("")
+    click.echo("-- Historische Befunde " + "-" * 39)
+    if historical:
+        for finding in historical:
+            for line in formatter(finding):
+                click.echo(line)
+    else:
+        click.echo("Keine historische Befunde.")
 
     counts = _severity_counts(diagnostics)
+    status = _status_counts(diagnostics)
     click.echo("")
     click.echo(f"Zusammenfassung: {counts['high']} HIGH, "
-               f"{counts['medium']} MEDIUM, {counts['low']} LOW")
+               f"{counts['medium']} MEDIUM, {counts['low']} LOW "
+               f"· aktuell: {status['current']}, historisch: {status['historical']}")
 
 
 @main.command()
 @click.option('--hours', default=24, show_default=True,
               help='Betrachtungszeitfenster in Stunden')
+@click.option('--current-hours', default=1, show_default=True,
+              help='Frischefenster (Stunden) für "aktuelle" Befunde')
+@click.option('--verbose', is_flag=True,
+              help='Vollständige Details je Befund ausgeben')
 @click.pass_context
-def doctor(ctx: click.Context, hours: int) -> None:
+def doctor(ctx: click.Context, hours: int, current_hours: float,
+           verbose: bool) -> None:
     """Automatische Fehlerdiagnose (Engine + Konnektivität + Datenbank)."""
     db_path: str = ctx.obj["db"]
 
@@ -187,9 +245,9 @@ def doctor(ctx: click.Context, hours: int) -> None:
     # 3) Diagnose-Engine
     click.echo("")
     click.echo(f"=== Diagnoseergebnisse (letzte {hours}h) ===")
-    engine = DiagnosticEngine()
+    engine = DiagnosticEngine(current_window_hours=current_hours)
     diagnostics = engine.run_diagnostics(db_path, hours_back=hours)
-    _print_diagnostics(diagnostics)
+    _print_diagnostics(diagnostics, verbose=verbose)
 
     high = [d for d in diagnostics if d.get('severity') == 'high']
     if high:
@@ -230,6 +288,7 @@ def report(ctx: click.Context, hours: int, as_json: bool) -> None:
         key=lambda d: SEVERITY_ORDER.get(d.get('severity', 'low'), 3),
     )
     counts = _severity_counts(diagnostics)
+    status_counts = _status_counts(diagnostics)
 
     result: Dict[str, Any] = {
         "zeitfenster_stunden": hours,
@@ -247,6 +306,8 @@ def report(ctx: click.Context, hours: int, as_json: bool) -> None:
                 "high": counts['high'],
                 "medium": counts['medium'],
                 "low": counts['low'],
+                "aktuell": status_counts['current'],
+                "historisch": status_counts['historical'],
             },
             "befunde": ordered_diagnostics,
         },

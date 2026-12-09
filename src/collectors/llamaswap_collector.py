@@ -11,9 +11,10 @@ Robustheit:
 
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -26,6 +27,55 @@ from src.config import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Metrikname laut Prometheus-Textformat (inkl. ':'-Namensraum)
+_METRIC_NAME_RE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)")
+
+
+def _parse_prom_line(line: str) -> Optional[Tuple[str, float]]:
+    """Eine Prometheus-Textzeile als (metrik_name, wert) parsen.
+
+    Robust gegen Label-Werte mit Leerzeichen, z. B.
+    ``llamaswap_gpu_memory_used_bytes{id="0",name="Navi 31 [Radeon RX 7900
+    XT/...] card0 (gfx11000)"} 2.26230272e+10`` — ein einfacher
+    Whitespace-Split hatte früher '31' (Teil des GPU-Namens) als Wert
+    geliefert und damit falsche VRAM-/Temperatur-Messwerte verursacht.
+
+    Gibt None zurück für Kommentare, Leerzeilen und Zeilen ohne
+    numerischen Wert.
+    """
+    if not line or line.startswith("#"):
+        return None
+    match = _METRIC_NAME_RE.match(line)
+    if not match:
+        return None
+    name = match.group(1)
+    rest = line[match.end():]
+
+    if rest.startswith("{"):
+        # Label-Block unter Berücksichtigung von Anführungszeichen schließen
+        # (Label-Werte dürfen Leerzeichen und '}' enthalten).
+        i, in_quotes, escaped = 1, False, False
+        while i < len(rest):
+            ch = rest[i]
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_quotes = not in_quotes
+            elif ch == "}" and not in_quotes:
+                break
+            i += 1
+        rest = rest[i + 1:]
+
+    parts = rest.split()
+    if not parts:
+        return None
+    try:
+        return name, float(parts[0])
+    except ValueError:
+        return None
 
 # Fehler, die einen erneuten Versuch rechtfertigen (netzwerkseitig, nicht serverseitig)
 RETRYABLE_EXCEPTIONS = (
@@ -124,7 +174,9 @@ class LlamaSwapCollector:
 
         Labels werden abgeschnitten ('name{label="x"}' -> 'name'); bei
         mehrfachem Auftreten (z. B. cpu_util_percent pro Core) wird der
-        Mittelwert gebildet.
+        Mittelwert gebildet. Das Parsing ist robust gegen Label-Werte mit
+        Leerzeichen (z. B. GPU-Name 'Navi 31 [Radeon RX 7900 XT/...]'),
+        siehe _parse_prom_line.
         """
         try:
             response = self._request("/metrics")
@@ -135,17 +187,10 @@ class LlamaSwapCollector:
 
         values_by_name: Dict[str, List[float]] = {}
         for line in response.text.split("\n"):
-            line = line.strip()
-            if not line or line.startswith("#"):
+            parsed = _parse_prom_line(line.strip())
+            if parsed is None:
                 continue
-            parts = line.split()
-            if len(parts) < 2:
-                continue
-            name = parts[0].split("{", 1)[0]
-            try:
-                value = float(parts[1])
-            except ValueError:
-                continue
+            name, value = parsed
             values_by_name.setdefault(name, []).append(value)
         return {name: sum(vals) / len(vals) for name, vals in values_by_name.items()}
 

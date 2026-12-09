@@ -3,6 +3,7 @@
 
 import csv
 import json
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -180,6 +181,73 @@ class TestDoctor:
         # HIGH steht vor MEDIUM (Sortierung)
         assert result.output.index("HIGH") < result.output.index("MEDIUM")
 
+    def test_compact_output_separates_current_and_historical(self, runner,
+                                                              db_path):
+        """Doctor trennt aktuelle von historischen Befund-Abschnitten und
+        zeigt Handlungsempfehlungen kompakt an."""
+        insert_requests(db_path, [
+            {
+                "id": 1,
+                "timestamp": "2020-01-01T10:00:00Z",  # historisch
+                "model": "m1",
+                "req_path": "/v1/chat/completions",
+                "resp_status_code": 500,
+                "tokens": {},
+                "duration_ms": 10,
+                "has_capture": False,
+                "metadata": {},
+            },
+            {
+                "id": 2,
+                "timestamp": datetime.now(timezone.utc)
+                .strftime("%Y-%m-%dT%H:%M:%SZ"),  # aktuell
+                "model": "m1",
+                "req_path": "/v1/chat/completions",
+                "resp_status_code": 500,
+                "tokens": {},
+                "duration_ms": 10,
+                "has_capture": False,
+                "metadata": {},
+            },
+        ])
+        mock_collector = self._mock_collector(
+            [{"id": "m1", "status": {"value": "loaded"}}])
+        with patch("src.collectors.llamaswap_collector.LlamaSwapCollector",
+                   return_value=mock_collector):
+            result = runner.invoke(main, ["--db", db_path, "doctor",
+                                          "--hours", "2400000"])
+        assert result.exit_code == 1
+        assert "Aktuelle Probleme" in result.output
+        assert "Historische Befunde" in result.output
+        # Empfehlung sichtbar
+        assert "Empfehlung" in result.output
+        # kompakt: keine Detailzeilen mit Einzel-Details im Default
+        assert "example_request_ids" not in result.output
+
+    def test_verbose_shows_finding_details(self, runner, db_path):
+        """--verbose haengt die vollstaendigen Befund-Details an."""
+        insert_requests(db_path, [{
+            "id": 77,
+            "timestamp": datetime.now(timezone.utc)
+            .strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "model": "m1",
+            "req_path": "/v1/chat/completions",
+            "resp_status_code": 500,
+            "tokens": {},
+            "duration_ms": 10,
+            "has_capture": False,
+            "metadata": {},
+        }])
+        mock_collector = self._mock_collector(
+            [{"id": "m1", "status": {"value": "loaded"}}])
+        with patch("src.collectors.llamaswap_collector.LlamaSwapCollector",
+                   return_value=mock_collector):
+            result = runner.invoke(main, ["--db", db_path, "doctor",
+                                          "--verbose"])
+        assert result.exit_code == 1
+        assert "example_request_ids" in result.output
+        assert "Status: current" in result.output
+
 
 class TestReport:
     def test_text_report(self, runner, db_path):
@@ -217,7 +285,10 @@ class TestReport:
         befunde = data["diagnostik"]["befunde"]
         assert len(befunde) >= 1
         assert befunde[0]["type"] == "http_error"
-        assert befunde[0]["details"]["request_id"] == 99
+        assert befunde[0]["details"]["example_request_ids"] == [99]
+        # neue Zusammenfassungszahlen: aktuell/historisch
+        assert "aktuell" in data["diagnostik"]["zusammenfassung"]
+        assert "historisch" in data["diagnostik"]["zusammenfassung"]
 
     def test_text_report_mentions_diagnose(self, runner, db_path):
         seed(db_path)
