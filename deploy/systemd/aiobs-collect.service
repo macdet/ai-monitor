@@ -8,12 +8,22 @@ Wants=network-online.target
 Type=oneshot
 User=macdet
 Group=macdet
+# Dauerhafter Produktivpfad: Haupt-Checkout des ai-monitor-Repos.
+# Der Ordner ist aktuell ein Feature-Worktree; nach Merge + Entfernen des
+# Worktrees bleibt dieser Pfad als Teil des Haupt-Checkouts bestehen.
 WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
 Environment=PYTHONUNBUFFERED=1
 Environment=LC_ALL=C
 Environment=LANG=C
+# Expliziter, dauerhafter Datenbankpfad unabhaengig vom Checkout:
+# /mnt/ai-bulk/projects ist benutzereigene, persistente Massenablage.
+Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db
 # flock -n verhindert überlappende Zyklen (z. B. bei hängendem HTTP-Request):
 # Ist der Lock belegt, wird der Lauf übersprungen (Exit 1, im Journal sichtbar).
+# /run/lock ist world-writable (drwxrwxrwt, per tmpfiles dauerhaft angelegt);
+# Schreibrecht als macdet wurde verifiziert, daher kein RuntimeDirectory noetig.
+# Hinweis nach Merge: .venv im Produktivpfad mit `uv sync` neu anlegen
+# (click/requests/etc. stehen in pyproject.toml + uv.lock).
 ExecStart=/usr/bin/flock -n /run/lock/aiobs-collect.lock /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/.venv/bin/python -m src.cli.main collect
 # Hängende Zyklen nach zwei Intervallen abbrechen
 TimeoutStartSec=120

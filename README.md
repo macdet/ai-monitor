@@ -53,6 +53,18 @@ Vorbereitete Units liegen in `deploy/systemd/`:
 - `aiobs-collect.timer`: startet den Service 60 s nach Boot und danach
   minütlich (`OnUnitActiveSec=1min`, `AccuracySec=10s`).
 
+Die Units sind auf den dauerhaften Produktivpfad ausgerichtet:
+
+- `WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp`
+  (Haupt-Checkout des `ai-monitor`-Repos; aktuell ein Feature-Worktree, der
+  Pfad bleibt nach Merge + Entfernen des Worktrees bestehen).
+- `Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db`
+  — expliziter, dauerhafter Datenbankpfad unabhängig vom Checkout
+  (`/mnt/ai-bulk/projects` ist benutzereigene, persistente Massenablage).
+- `User/Group=macdet`; der flock-Lock unter `/run/lock` ist für `macdet`
+  beschreibbar (world-writable, per tmpfiles dauerhaft angelegt), daher ist
+  kein `RuntimeDirectory` nötig.
+
 Einrichtung (manuell, der Timer ist bewusst **nicht** vorinstalliert/aktiviert):
 
 ```bash
@@ -69,15 +81,30 @@ systemctl list-timers aiobs-collect.timer
 journalctl -u aiobs-collect.service -n 20
 ```
 
-Hinweis: Die Units laufen als `User=macdet` mit festem
-`WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp` und
-verwenden `.venv/bin/python -m src.cli.main collect`. Bei anderer Installation
-Pfade und Benutzer in beiden Units anpassen.
+Nach einem Merge des Feature-Worktrees in `master` und Entfernen des
+Worktrees ist der Produktivpfad unverändert gültig. Das venv im Produktivpfad
+einmalig neu anlegen (alle Laufzeit-Dependencies sind in `pyproject.toml` +
+`uv.lock` deklariert):
+
+```bash
+cd /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
+uv sync
+```
+
+Hinweis: Bei anderer Installation Pfade (`WorkingDirectory`, `ExecStart`,
+`Environment=DATABASE_PATH`) und Benutzer in der Service-Unit anpassen.
 
 ## CLI
 
 ```bash
 .venv/bin/python -m src.cli.main --db data/ai_observatory.db <command>
+```
+
+Im produktiven Betrieb entfällt `--db` zugunsten des expliziten, dauerhaften
+Pfads (via `Environment=DATABASE_PATH` in der Service-Unit bzw. manuell):
+
+```bash
+.venv/bin/python -m src.cli.main --db /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db <command>
 ```
 
 Kommandos: `status`, `live`, `collect`, `doctor`, `report`, `export`.
