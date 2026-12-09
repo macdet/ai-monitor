@@ -1,0 +1,1 @@
+"""Telemetry-Collector für AI Observatory."""

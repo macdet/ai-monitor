@@ -1,0 +1,1 @@
+"""SQLite-Persistenz für AI Observatory."""

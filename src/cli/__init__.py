@@ -1,0 +1,1 @@
+"""CLI-Befehle für AI Observatory."""
