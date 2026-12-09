@@ -42,54 +42,51 @@ migriert.
 
 Beide Bereinigungen laufen automatisch innerhalb von `collect`.
 
-## Automatisierte Erhebung per systemd-Timer
+## Automatisierte Erhebung per systemd-Timer (User-Units)
 
-Vorbereitete Units liegen in `deploy/systemd/`:
+Die Units liegen in `deploy/systemd/` und werden als **User-Units** nach
+`~/.config/systemd/user/` installiert — **kein sudo nötig**. Der dauerhafte
+Betrieb ohne aktiven Login ist durch `Linger=yes` für `macdet` abgesichert
+(Prüfung: `loginctl show-user macdet -p Linger`).
 
 - `aiobs-collect.service`: ein Erhebungszyklus (`collect`), `Type=oneshot`,
-  abgesichert gegen überlappende Läufe mit `flock -n` (Lock unter
-  `/run/lock/aiobs-collect.lock`; bei belegtem Lock wird der Lauf übersprungen
-  und im Journal mit Exit 1 sichtbar).
+  abgesichert gegen überlappende Läufe mit `flock -n`. Der Lock liegt im
+  User-Runtime-Verzeichnis (`%t` = `/run/user/<uid>/aiobs-collect.lock`,
+  benutzereigen, bei Reboot sauber); bei belegtem Lock wird der Lauf
+  übersprungen und im Journal mit Exit 1 sichtbar.
 - `aiobs-collect.timer`: startet den Service 60 s nach Boot und danach
   minütlich (`OnUnitActiveSec=1min`, `AccuracySec=10s`).
 
 Die Units sind auf den dauerhaften Produktivpfad ausgerichtet:
 
-- `WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp`
-  (Haupt-Checkout des `ai-monitor`-Repos; aktuell ein Feature-Worktree, der
-  Pfad bleibt nach Merge + Entfernen des Worktrees bestehen).
+- `WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor` (Haupt-Checkout des
+  `ai-monitor`-Repos auf `master`).
 - `Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db`
   — expliziter, dauerhafter Datenbankpfad unabhängig vom Checkout
   (`/mnt/ai-bulk/projects` ist benutzereigene, persistente Massenablage).
-- `User/Group=macdet`; der flock-Lock unter `/run/lock` ist für `macdet`
-  beschreibbar (world-writable, per tmpfiles dauerhaft angelegt), daher ist
-  kein `RuntimeDirectory` nötig.
+- Interpreter: isoliertes Venv `/mnt/ai-bulk/projects/ai-observatory/.venv`.
+  Der Root-`.venv` des Haupt-Checkouts gehört zum separaten
+  `ai-monitor.service` und bleibt unberührt.
 
-Einrichtung (manuell, der Timer ist bewusst **nicht** vorinstalliert/aktiviert):
+Einrichtung (einmalig; Installation + Venv-Anlage):
 
 ```bash
-cd /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
-sudo cp deploy/systemd/aiobs-collect.service deploy/systemd/aiobs-collect.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now aiobs-collect.timer
+cd /mnt/ai-bulk/projects/ai-monitor
+install -D -m 644 deploy/systemd/aiobs-collect.service ~/.config/systemd/user/aiobs-collect.service
+install -D -m 644 deploy/systemd/aiobs-collect.timer ~/.config/systemd/user/aiobs-collect.timer
+UV_PROJECT_ENVIRONMENT=/mnt/ai-bulk/projects/ai-observatory/.venv uv sync --frozen --no-dev
+systemctl --user daemon-reload
+systemctl --user enable --now aiobs-collect.timer
 ```
 
 Kontrolle:
 
 ```bash
-systemctl list-timers aiobs-collect.timer
-journalctl -u aiobs-collect.service -n 20
+systemctl --user list-timers aiobs-collect.timer
+journalctl --user -u aiobs-collect.service -n 20
 ```
 
-Nach einem Merge des Feature-Worktrees in `master` und Entfernen des
-Worktrees ist der Produktivpfad unverändert gültig. Das venv im Produktivpfad
-einmalig neu anlegen (alle Laufzeit-Dependencies sind in `pyproject.toml` +
-`uv.lock` deklariert):
-
-```bash
-cd /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
-uv sync
-```
+Updates, Rollback und Fehlerdiagnose: siehe `deploy/DEPLOYMENT.md`.
 
 Hinweis: Bei anderer Installation Pfade (`WorkingDirectory`, `ExecStart`,
 `Environment=DATABASE_PATH`) und Benutzer in der Service-Unit anpassen.
@@ -101,10 +98,11 @@ Hinweis: Bei anderer Installation Pfade (`WorkingDirectory`, `ExecStart`,
 ```
 
 Im produktiven Betrieb entfällt `--db` zugunsten des expliziten, dauerhaften
-Pfads (via `Environment=DATABASE_PATH` in der Service-Unit bzw. manuell):
+Pfads (via `Environment=DATABASE_PATH` in der Service-Unit bzw. manuell mit
+dem isolierten Produktiv-Venv):
 
 ```bash
-.venv/bin/python -m src.cli.main --db /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db <command>
+/mnt/ai-bulk/projects/ai-observatory/.venv/bin/python -m src.cli.main --db /mnt/ai-bulk/projects/ai-observatory/ai_observatory.db <command>
 ```
 
 Kommandos: `status`, `live`, `collect`, `doctor`, `report`, `export`.
