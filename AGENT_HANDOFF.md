@@ -2,73 +2,68 @@
 ## Arbeitsübergabe
 
 ### Ziel
-AI Observatory MVP fertiggestellt und live verifiziert: ressourcenschonende Ueberwachung/Diagnose/Analyse von llama-swap (http://100.119.150.51:8081) mit Telemetry-Collector, SQLite-Persistenz, CLI 'aiobs' und Diagnostic Engine.
+AI Observatory Diagnosequalität verbessert: Doctor zeigt alle Befunde einzeln auf stdout, slow_request/cache_loss/model_status bewertet kontextbewusst und ohne Fehlalarme bei normalen llama-swap-Modellentladungen; Diagnosen im JSON-Report.
 
 ### Abnahmekriterium
-Testsuite gruen (61/61), alle Diagnoseregeln implementiert inkl. MODEL_MISMATCH, CLI doctor/report/export getestet, echter Live-Test gegen llama-swap erfolgreich, RAM/CPU gemessen (<100 MiB / <1% CPU), Commit im Feature-Branch, Handoff aktualisiert.
+Testsuite gruen (75/75), Doctor-Einzelaufstellung verifiziert (HIGH zuerst, Anzahl pro Stufe auf stdout), Dedup ueber zwei collect-Laeufe live bestaetigt, report --json enthaelt Diagnostik, Commit im Feature-Branch, Handoff aktualisiert.
 
 ### Status
 done
 
 ### Arbeitsstand
-MVP komplett: 61 Tests gruen, Live-Test gegen llama-swap erfolgreich (100 Requests, 8 Modelle), doctor meldet echte Befunde (Exit 1 bei HIGH), Messung: 30 MiB Peak-RSS, 0.075 s CPU pro Collect-Zyklus. Commit 698ae8e auf Branch ai-observatory-mvp.
+Alle vier Aufgaben erfuellt: (1) Doctor-Ausgabe repariert - Einzelaufstellung und HIGH-Zusammenfassung beide auf stdout, nach Schweregrad sortiert; (2) slow_request nur bei echtem Overhead ueber erwarteter Rechenzeit (input/pps + output/tps, live 48/48 verifiziert); (3) cache_loss nur bei Sitzungsfortsetzung desselben Modells >=500 Input-Tokens; model_status wertet 'unloaded' nicht mehr; (4) ACTIVITY_LIMIT=500 (limit=1000 liefert serverseitig 0). Commit e995560.
 
 ### Vorgaben
 - AGENTS.md gilt: deutsche Antworten, kleine defensive Schritte, keine unrelated Files aendern.
-- Keine neue Production-Dependency (nur requests + click; sqlite3 ist Stdlib).
-- Ressourcen-Vorgabe <1% CPU / <100 MiB RAM erfuellt (gemessen 30 MiB / 0.075 s CPU).
-- Kein Merge nach master, kein Dienstneustart; master bleibt unangetastet.
+- Kein Merge nach master, kein Dienstneustart, handoff.py-Skill-Script nicht geaendert.
+- Normale llama-swap-Modellentladungen sind kein Fehler; Cache-Verluste nur bei vergleichbaren Anfragen derselben Sitzung.
+- Keine neuen Dependencies; data/ (Nutzer-DB) nicht committen, jetzt via .gitignore ausgeschlossen.
 
 ### Dateien und Änderungen
-- src/collectors/llamaswap_collector.py | Retry-Logik (Backoff), Timeouts, Prometheus-Parsing mit Label-Stripping und Mittelung.
-- src/database/schema.py | Dedup via request_id/model_id UNIQUE + INSERT OR REPLACE, get_requests_since, prune_requests, export_requests, datetime-Bug behoben.
-- src/diagnostic/engine.py | alle Regeln implementiert: http_error, slow_request, cache_loss, model_status, memory_usage (RAM/VRAM), model_mismatch.
-- src/cli/main.py | status, live, collect, doctor (Exit 1 bei HIGH), report (--json), export (json/csv, --entity, --hours, --output).
-- src/collectors/collector.py | injizierbarer Collector, Pruning via MAX_REQUESTS.
-- tests/test_aiobs_collector.py | neu: Retry/Timeout/Dedup-Parsing-Tests.
-- tests/test_aiobs_schema.py | neu: Schema, Dedup, Pruning, Export, Stats (17 Tests).
-- tests/test_aiobs_diagnostic.py | neu: alle Diagnoseregeln inkl. MODEL_MISMATCH und Zeitfenster.
-- tests/test_aiobs_cli.py | neu: alle CLI-Kommandos mit gemocktem Collector.
-- setup.py + requirements.txt | sqlite3/pydantic entfernt, kompiliert fehlerfrei.
-- docs/bugreport-handoff-skill-2026-12-09.md | neu: Fehlerbericht zum handoff.py-write-Bug mit Workaround.
-- README.md | auf AI-Observatory-MVP aktualisiert.
+- src/diagnostic/engine.py | slow_request: _expected_compute_ms aus Token-Raten, Befund nur bei Dauer > erwartet*1.25+5000ms; cache_loss sitzungsbasiert; model_status: 'unloaded' kein Befund.
+- src/cli/main.py | _print_diagnostics mit stdout-Zusammenfassung pro Schweregrad; doctor-High-Hinweis auf stdout; report --json mit diagnostik.befunde + zusammenfassung, Textreport mit Diagnose-Zeile.
+- src/config.py + src/collectors/llamaswap_collector.py | ACTIVITY_LIMIT=500 als Default fuer get_activity (API liefert ohne Parameter nur 25, limit=1000 -> 0).
+- tests/test_aiobs_diagnostic.py | neue Semantik: kontextbewusste slow_request-Tests, sitzungsbasierter cache_loss, unloaded-Test ersetzt.
+- tests/test_aiobs_cli.py | Regressionstests: Doctor-Einzelaufstellung mit Anzahl pro Stufe, report --json Diagnostik, Textreport-Diagnose.
+- tests/test_aiobs_collector.py | Activity-Limit-Defaults + Dedup ueber zwei collect-Laeufe (Ueberlappung und identische Laeufe).
+- .gitignore | data/ ergaenzt (Nutzer-DB nicht versionieren).
 
 ### Entscheidungen mit Grund
-- Deduplizierung in der DB-Schicht (UNIQUE + INSERT OR REPLACE) statt Im-Memory-Tracking: robust bei Neustarts.
-- Retries nur bei ConnectionError/Timeout, nicht bei HTTP 4xx/5xx; exponentieller Backoff 1s*2^(n-1).
-- Prometheus-Labels werden gemappt (cpu pro Core gemittelt), damit Metriken skalar in SQLite passen.
-- Diagnose liest Zeitfenster via get_requests_since statt festem Limit; Schwellwerte im Konstruktor konfigurierbar.
-- Skill-Bug-Workaround: handoff.py unverändert gelassen, Block ggf. per render() manuell erzeugt; Fehlerbericht separat.
+- Token-Semantik live verifiziert: input/pps*1000 + output/tps*1000 ~= duration_ms (48/48); input_tokens sind die nicht-gecachten Tokens.
+- slow_request-Befund nur bei echtem Overhead: reine Token-Volumen-Erklaerung unterdrueckt den Befund (Fehlalarme 2290/2265 entfielen).
+- Sitzungs-Naeherung fuer cache_loss, da keine Sitzungs-ID in den Rohdaten existiert: 'zuletzt aktive Cache-Tokens pro Modell'.
+- 'unloaded' ist normales Idle-Verhalten von llama-swap: nur 'error' (high) und unerwartete Statuswerte (medium) werden bewertet.
+- ACTIVITY_LIMIT=500 defensiv gewaehlt: limit=1000 liefert serverseitig 0 Requests.
 
 ### Prüfungen mit Ergebnis
-- pass | pytest tests/test_aiobs_*.py | 61 passed in 0.13s (Collector, Schema, Diagnose, CLI).
-- pass | aiobs collect gegen Live-Instanz | 100 Requests, 8 Modelle, 1 System-Messung gespeichert.
-- pass | aiobs status/live/report/export | korrekte Ausgaben, CSV+JSON-Export verifiziert.
-- pass | aiobs doctor | echte Befunde erkannt (5 HIGH inkl. VRAM 100%), Exit-Code 1 korrekt.
-- pass | RAM/CPU-Messung Collect-Zyklus | 30.0 MiB Peak-RSS, 0.075 s CPU, Wandzeit 0.08 s.
-- pass | handoff.py validate + resume | v1-Block valide und lesbar.
-- fail | pytest tests/test_monitor_integration.py | 4 Fehler wegen vorbestehendem Bug monitor.py (urllib.error.Timeout existiert nicht); nicht MVP-relevant, unveraendert gelassen.
+- pass | pytest tests/test_aiobs_*.py | 75 passed in 0.16s.
+- pass | doctor gegen Nutzer-DB (Reproduktionsfall) | Einzelaufstellung auf stdout, HIGH zuerst, 'Zusammenfassung: 4 HIGH, 8 MEDIUM, 0 LOW', Exit-Code 1.
+- pass | report --json | diagnostik.zusammenfassung high=4 medium=8, befunde sortiert (http_error/slow_request zuerst).
+- pass | collect mit ACTIVITY_LIMIT=500 live | 500 Requests, 8 Modelle gespeichert, 0.08s Wandzeit.
+- pass | Dedup live | zweiter collect-Lauf: weiter 500 Requests, nur 1 echte neue Anfrage (501 gesamt).
+- fail | pytest tests/test_monitor_integration.py | 4 Fehler wegen vorbestehendem Bug monitor.py:52 (urllib.error.Timeout); nicht MVP-relevant, unveraendert gelassen.
 
 ### Quellen und Belege
-- git:698ae8e | MVP-Commit auf Branch ai-observatory-mvp (21 Dateien, 2255 Einfuegungen).
-- docs/bugreport-handoff-skill-2026-12-09.md | Fehlerbericht handoff.py write bei unstaged Changes.
-- tests/test_aiobs_schema.py | Nachweis Dedup-/Pruning-/Export-Logik der SQLite-Schicht.
-- tests/test_aiobs_diagnostic.py | Nachweis MODEL_MISMATCH-, Speicher- und Zeitfenster-Logik.
+- git:e995560 | Diagnosequalitaets-Commit auf Branch ai-observatory-mvp (8 Dateien, +465/-59).
+- tests/test_aiobs_cli.py | Doctor-Regression: test_high_findings_listed_individually_with_summary.
+- tests/test_aiobs_collector.py | Dedup-Regression: TestDedupAcrossCollectRuns.
+- tests/test_aiobs_diagnostic.py | Nachweis kontextbewusste slow_request- und sitzungsbasierter cache_loss-Logik.
 
 ### Blocker
 
 ### Nächste Schritte
 - Branch ai-observatory-mvp nach Review nach master mergen (nicht automatisch, master ist 40 Commits vor origin/master).
-- Optional: systemd-Timer oder Cron fuer regularmaessigen 'aiobs collect' einrichten.
+- Optional: systemd-Timer fuer regelmaessigen 'aiobs collect' einrichten.
 - Optional: vorbestehenden Bug in monitor.py (urllib.error.Timeout) separat fixen.
+- Optional: Diagnose-Schwellwerte bei Bedarf anhand der Live-Daten (8 HIGH bei 500 Requests) nachkalibrieren.
 
 ### Wiederverwendbare Abläufe
-- Prometheus-Textmeter -> dict mit Label-Stripping und Mittelung (llamaswap_collector.py).
-- Muster: injizierbarer Collector + CliRunner-Tests mit gepatchten Klassen fuer HTTP-CLI-Tests.
-- Messskript fuer Peak-RSS/CPU eines Subprozesses via resource.getrusage(RUSAGE_CHILDREN).
+- Muster: erwartete Rechenzeit aus beobachteten Token-Raten ableiten und nur echten Overhead melden (engine.py _expected_compute_ms).
+- Muster: JSON-Entwurf (draft -> modify -> stdin an write) fuer deterministische Handoff-Updates ohne Skill-Aenderung.
+- API-Limit-Verifikation vor Default-Wahl: limit-Parameter stufenweise gegen Live-Instanz testen (25/500/1000-Verhalten).
 
 ### Git-Arbeitsstand
-- HEAD 698ae8e784f5b97a170408c8353f8741c27a0292 · ai-observatory-mvp
+- HEAD e995560fdd88d1fd503c2dfd20f5c21aefc2b82f · ai-observatory-mvp
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
