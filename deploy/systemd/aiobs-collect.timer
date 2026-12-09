@@ -1,11 +1,13 @@
 [Unit]
 Description=AI Observatory: minute-by-minute Telemetry-Erhebung (Timer)
-Documentation=file:///mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/README.md
+Documentation=file:///mnt/ai-bulk/projects/ai-monitor/README.md
 
 [Timer]
 Unit=aiobs-collect.service
 # Erste Erhebung 60 s nach Boot, danach jede Minute (gemessen ab Aktivierung
-# des vorherigen Laufs). AccuracySec bündelt kleine Drifts.
+# des vorherigen Laufs). AccuracySec buendelt kleine Drifts.
+# User-Timer: laeuft im User-Manager von macdet (Linger=yes), auch ohne
+# aktiven Login; Aktivierung mit `systemctl --user enable --now`.
 OnBootSec=60
 OnUnitActiveSec=1min
 AccuracySec=10s

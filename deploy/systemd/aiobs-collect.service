@@ -1,32 +1,38 @@
 [Unit]
 Description=AI Observatory: llama-swap Telemetry-Erhebung (ein Zyklus)
-Documentation=file:///mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/README.md
-After=network-online.target
-Wants=network-online.target
+Documentation=file:///mnt/ai-bulk/projects/ai-monitor/README.md
+# Hinweis: network-online.target gibt es im User-Manager nicht; das
+# OnBootSec=60 des Timers gibt dem Netzwerk nach dem Boot genug Zeit.
 
 [Service]
 Type=oneshot
-User=macdet
-Group=macdet
-# Dauerhafter Produktivpfad: Haupt-Checkout des ai-monitor-Repos.
-# Der Ordner ist aktuell ein Feature-Worktree; nach Merge + Entfernen des
-# Worktrees bleibt dieser Pfad als Teil des Haupt-Checkouts bestehen.
-WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
+# User-Unit (~/.config/systemd/user/aiobs-collect.service): laeuft als macdet
+# im User-Manager; User=/Group= sind in User-Units nicht zulaessig/nuetlich.
+# Dauerhaften Betrieb ohne Login gewaehrleistet Linger=yes (verifiziert).
+#
+# Produktionspfad: Haupt-Checkout des ai-monitor-Repos (nach Merge +
+# Entfernen des Feature-Worktrees liegt der Code hier).
+WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor
 Environment=PYTHONUNBUFFERED=1
 Environment=LC_ALL=C
 Environment=LANG=C
 # Expliziter, dauerhafter Datenbankpfad unabhaengig vom Checkout:
 # /mnt/ai-bulk/projects ist benutzereigene, persistente Massenablage.
 Environment=DATABASE_PATH=/mnt/ai-bulk/projects/ai-observatory/ai_observatory.db
-# flock -n verhindert überlappende Zyklen (z. B. bei hängendem HTTP-Request):
-# Ist der Lock belegt, wird der Lauf übersprungen (Exit 1, im Journal sichtbar).
-# /run/lock ist world-writable (drwxrwxrwt, per tmpfiles dauerhaft angelegt);
-# Schreibrecht als macdet wurde verifiziert, daher kein RuntimeDirectory noetig.
-# Hinweis nach Merge: .venv im Produktivpfad mit `uv sync` neu anlegen
-# (click/requests/etc. stehen in pyproject.toml + uv.lock).
-ExecStart=/usr/bin/flock -n /run/lock/aiobs-collect.lock /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/.venv/bin/python -m src.cli.main collect
-# Hängende Zyklen nach zwei Intervallen abbrechen
+# Eigensstaendiges, isoliertes Venv — der Root-.venv des Haupt-Checkouts
+# gehoert zum (unabhaengigen) ai-monitor.service und bleibt unangetastet.
+# Anlage: UV_PROJECT_ENVIRONMENT=/mnt/ai-bulk/projects/ai-observatory/.venv \
+#       uv sync --frozen --no-dev   (im Repo-Root, exakte Lock-Versionen)
+#
+# flock -n verhindert ueberlappende Zyklen (z. B. bei haengendem HTTP-Request):
+# Ist der Lock belegt, wird der Lauf uebersprungen (Exit 1, im Journal sichtbar).
+# Der Lock liegt im User-Runtime-Verzeichnis (%t = /run/user/1000,
+# benutzereigen, tmpfs, bei Reboot sauber geraeumt). Damit entfaellt der
+# world-writable Pfad /run/lock der frueheren System-Unit-Variante; ein
+# zusaetzliches RuntimeDirectory= wird nicht benoetigt, da %t dauerhaft existiert.
+ExecStart=/usr/bin/flock -n %t/aiobs-collect.lock /mnt/ai-bulk/projects/ai-observatory/.venv/bin/python -m src.cli.main collect
+# Haengende Zyklen nach zwei Intervallen abbrechen
 TimeoutStartSec=120
 SyslogIdentifier=aiobs-collect
 
-# Kein [Install]-Abschnitt: Der Service wird ausschließlich per Timer gestartet.
+# Kein [Install]-Abschnitt: Der Service wird ausschliesslich per Timer gestartet.

@@ -23,8 +23,9 @@ class TestCollectService:
     def test_service_is_oneshot_with_flock_overlap_guard(self):
         text = _unit_text(SERVICE_FILE)
         assert "Type=oneshot" in text
-        # Overlap-Schutz: flock -n bricht ab, wenn ein Lauf noch aktiv ist
-        assert "flock -n /run/lock/aiobs-collect.lock" in text
+        # Overlap-Schutz: flock -n bricht ab, wenn ein Lauf noch aktiv ist.
+        # Lock liegt im User-Runtime-Verzeichnis (%t = /run/user/<uid>).
+        assert "flock -n %t/aiobs-collect.lock" in text
         assert "TimeoutStartSec=" in text
 
     def test_service_runs_cli_collect_from_repo(self):
