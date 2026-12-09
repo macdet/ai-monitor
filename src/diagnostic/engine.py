@@ -163,7 +163,9 @@ class DiagnosticEngine:
             details/status/recommendation).
         """
         try:
-            requests = get_requests_since(db_path, since_iso(hours_back), limit=5000)
+            # Ohne Limit: alle Requests im Zeitfenster auswerten (früher
+            # stumm auf 5000 begrenzt, was z. B. Grouping-Counts verfälschte)
+            requests = get_requests_since(db_path, since_iso(hours_back))
             models = get_model_status(db_path)
             metrics = get_latest_system_metrics(db_path, limit=1)
             now = datetime.now(timezone.utc)

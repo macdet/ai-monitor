@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from src.collectors.llamaswap_collector import LlamaSwapCollector
-from src.config import DATABASE_PATH, MAX_REQUESTS
+from src.config import DATABASE_PATH, MAX_REQUESTS, SYSTEM_METRICS_RETENTION_DAYS
 from src.database.schema import (
     get_latest_requests,
     get_model_status,
@@ -20,6 +20,7 @@ from src.database.schema import (
     insert_requests,
     insert_system_metrics,
     prune_requests,
+    prune_system_metrics,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,8 +68,11 @@ class AIObservatoryCollector:
             stats["system_metrics"] = 1
             logger.info("Speichere System-Metriken")
 
-        # Alt-Daten bereinigen, damit MAX_REQUESTS eingehalten wird
+        # Alt-Daten bereinigen (MAX_REQUESTS bzw. Retention-Fenster),
+        # damit die Tabellen nicht unbegrenzt wachsen
         stats["pruned"] = prune_requests(self.db_path, MAX_REQUESTS)
+        stats["metrics_pruned"] = prune_system_metrics(
+            self.db_path, SYSTEM_METRICS_RETENTION_DAYS)
 
         logger.info("Daten gesammelt und gespeichert: %s", stats)
         return stats

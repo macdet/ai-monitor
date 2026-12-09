@@ -194,18 +194,12 @@ class LlamaSwapCollector:
             values_by_name.setdefault(name, []).append(value)
         return {name: sum(vals) / len(vals) for name, vals in values_by_name.items()}
 
-    def get_stats(self) -> Dict:
-        """Abholen der Statistiken."""
-        data = self._get_json("/api/metrics/stats")
-        return data if isinstance(data, dict) else {}
-
     def collect_all(self) -> Dict:
         """Sammeln aller Daten in einem Snapshot."""
         return {
             "models": self.get_models(),
             "activity": self.get_activity(),
             "system_metrics": self.get_system_metrics(),
-            "stats": self.get_stats(),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 

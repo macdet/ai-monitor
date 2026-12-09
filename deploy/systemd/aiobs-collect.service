@@ -1,0 +1,22 @@
+[Unit]
+Description=AI Observatory: llama-swap Telemetry-Erhebung (ein Zyklus)
+Documentation=file:///mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=macdet
+Group=macdet
+WorkingDirectory=/mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp
+Environment=PYTHONUNBUFFERED=1
+Environment=LC_ALL=C
+Environment=LANG=C
+# flock -n verhindert überlappende Zyklen (z. B. bei hängendem HTTP-Request):
+# Ist der Lock belegt, wird der Lauf übersprungen (Exit 1, im Journal sichtbar).
+ExecStart=/usr/bin/flock -n /run/lock/aiobs-collect.lock /mnt/ai-bulk/projects/ai-monitor/ai-observatory-mvp/.venv/bin/python -m src.cli.main collect
+# Hängende Zyklen nach zwei Intervallen abbrechen
+TimeoutStartSec=120
+SyslogIdentifier=aiobs-collect
+
+# Kein [Install]-Abschnitt: Der Service wird ausschließlich per Timer gestartet.

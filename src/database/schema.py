@@ -3,16 +3,20 @@
 Datenbankschema für AI Observatory
 
 Deduplizierung:
-- requests: request_id ist UNIQUE; INSERT OR REPLACE ersetzt vorhandene
-  Einträge bei erneutem Polling desselben Requests.
+- requests: UNIQUE-Index über (request_id, timestamp); INSERT OR IGNORE
+  verwirft erneutes Polling desselben Requests. Ein nach Serverneustart
+  erneut vergebener request_id überschreibt damit keine historischen
+  Zeilen (solange sich der Zeitstempel unterscheidet).
 - models: model_id ist UNIQUE; INSERT OR REPLACE aktualisiert den Status.
 """
 
 import logging
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
+
+from src.config import DB_BUSY_TIMEOUT_MS
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +27,86 @@ def _utc_now_iso() -> str:
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
-    """Verbindung öffnen; Zielverzeichnis bei Bedarf anlegen."""
+    """Verbindung öffnen; Zielverzeichnis bei Bedarf anlegen.
+
+    WAL-Modus und Busy-Timeout puffern kurze Schreibkonflikte ab, etwa
+    wenn ein collect-Zyklus und ein CLI-Aufruf gleichzeitig schreiben.
+    """
     directory = os.path.dirname(os.path.abspath(db_path))
     os.makedirs(directory, exist_ok=True)
-    return sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=DB_BUSY_TIMEOUT_MS / 1000.0)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+def _migrate_requests_dedup(cursor: sqlite3.Cursor) -> None:
+    """Altes Schema (UNIQUE auf request_id allein) auf den neuen Dedup-
+    Schlüssel (request_id, timestamp) umstellen, ohne Daten zu verlieren.
+
+    Hintergrund: llama-swap vergibt Request-IDs ab dem Serverstart aufsteigend.
+    Nach einem Neustart werden IDs erneut vergeben; das alte Schema mit
+    UNIQUE(request_id) hätte dann historische Zeilen überschreiben können
+    (gleiche ID, anderer Request). Der UNIQUE-Index auf request_id allein
+    wird durch den Composite-Index idx_requests_dedup ersetzt (wird von
+    init_database angelegt).
+    """
+    cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='requests'")
+    if cursor.fetchone() is None:
+        return  # Frische DB: CREATE TABLE hat bereits das neue Schema erzeugt
+
+    # Alt-Schema erkennen: eindeutiger Index nur auf der Spalte request_id
+    legacy_unique = False
+    cursor.execute("PRAGMA index_list(requests)")
+    for _seq, index_name, unique, _origin, _partial in cursor.fetchall():
+        if not unique:
+            continue
+        cursor.execute(f'PRAGMA index_info("{index_name}")')
+        columns = [row[2] for row in cursor.fetchall()]
+        if columns == ["request_id"]:
+            legacy_unique = True
+            break
+    if not legacy_unique:
+        return
+
+    logger.info("Migriere requests-Tabelle: UNIQUE(request_id) -> "
+                "UNIQUE(request_id, timestamp)")
+    # Räumung einer zurückgelassenen Teiltabelle (Self-Healing nach abgebrochener Migration)
+    cursor.execute("DROP TABLE IF EXISTS requests_new")
+    cursor.execute('''
+        CREATE TABLE requests_new (
+            id INTEGER PRIMARY KEY,
+            request_id INTEGER,
+            timestamp TEXT,
+            model TEXT,
+            req_path TEXT,
+            resp_status_code INTEGER,
+            input_tokens INTEGER,
+            output_tokens INTEGER,
+            cache_tokens INTEGER,
+            prompt_per_second REAL,
+            tokens_per_second REAL,
+            duration_ms INTEGER,
+            has_capture BOOLEAN,
+            fifo_priority TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('''
+        INSERT INTO requests_new
+            (id, request_id, timestamp, model, req_path, resp_status_code,
+             input_tokens, output_tokens, cache_tokens, prompt_per_second,
+             tokens_per_second, duration_ms, has_capture, fifo_priority,
+             created_at)
+        SELECT id, request_id, timestamp, model, req_path, resp_status_code,
+               input_tokens, output_tokens, cache_tokens, prompt_per_second,
+               tokens_per_second, duration_ms, has_capture, fifo_priority,
+               created_at
+        FROM requests
+    ''')
+    cursor.execute("DROP TABLE requests")
+    cursor.execute("ALTER TABLE requests_new RENAME TO requests")
 
 def init_database(db_path: str) -> None:
     """Initialisieren der Datenbank und Erstellen der Tabellen/Indizes."""
@@ -35,12 +115,14 @@ def init_database(db_path: str) -> None:
         cursor = conn.cursor()
         
         # Tabelle für Requests
-        # request_id ist UNIQUE: erneutes Polling desselben Requests ersetzt
-        # den Eintrag per INSERT OR REPLACE (Deduplizierung).
+        # Dedup erfolgt über den UNIQUE-Index (request_id, timestamp), siehe
+        # idx_requests_dedup unten: erneutes Polling desselben Requests wird
+        # verworfen, ein nach Serverneustart wiederverwendeter request_id
+        # mit neuem Zeitstempel aber nicht.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS requests (
                 id INTEGER PRIMARY KEY,
-                request_id INTEGER UNIQUE,
+                request_id INTEGER,
                 timestamp TEXT,
                 model TEXT,
                 req_path TEXT,
@@ -89,8 +171,15 @@ def init_database(db_path: str) -> None:
             )
         ''')
         
+        # Altes Schema (UNIQUE auf request_id allein) migrieren, ohne Daten
+        # zu verlieren; frische DBs sind bereits im neuen Schema.
+        _migrate_requests_dedup(cursor)
+
         # Indizes für schnellere Abfragen
-        # (request_id braucht keinen eigenen Index: UNIQUE erzeugt ihn selbst)
+        # Dedup-Index: gleiche (request_id, timestamp) => Datensatz wird per
+        # INSERT OR IGNORE verworfen. NULL-request_id-Werte bleiben distinct
+        # (SQLite behandelt NULLs im UNIQUE-Index als verschieden).
+        cursor.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_requests_dedup ON requests(request_id, timestamp)')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_requests_timestamp ON requests(timestamp)')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_requests_model ON requests(model)')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_models_model_name ON models(model_name)')
@@ -104,7 +193,12 @@ def init_database(db_path: str) -> None:
         raise
 
 def insert_requests(db_path: str, requests_data: List[Dict]) -> int:
-    """Requests einfügen/aktualisieren (Dedup über UNIQUE request_id).
+    """Requests einfügen (Dedup über UNIQUE-Index (request_id, timestamp)).
+
+    Erneutes Polling desselben Requests (gleiche request_id UND gleicher
+    Zeitstempel) wird verworfen. Fehlt eine request_id (NULL), wird der
+    Datensatz nicht dedupliziert, da SQLite NULL-Werte im UNIQUE-Index als
+    distinct behandelt.
 
     Gibt die Anzahl übergebener Datensätze zurück.
     """
@@ -113,9 +207,8 @@ def insert_requests(db_path: str, requests_data: List[Dict]) -> int:
         cursor = conn.cursor()
         
         for request_data in requests_data:
-            # Entferne eventuelle None-Werte, um Probleme mit UNIQUE-Constraints zu vermeiden
             cursor.execute('''
-                INSERT OR REPLACE INTO requests 
+                INSERT OR IGNORE INTO requests 
                 (request_id, timestamp, model, req_path, resp_status_code,
                  input_tokens, output_tokens, cache_tokens, prompt_per_second, 
                  tokens_per_second, duration_ms, has_capture, fifo_priority)
@@ -382,6 +475,34 @@ def prune_requests(db_path: str, max_requests: int) -> int:
         return deleted
     except Exception as e:
         logger.error(f"Fehler bei der Request-Bereinigung: {e}")
+        return 0
+
+
+def prune_system_metrics(db_path: str, retention_days: int) -> int:
+    """Entfernt System-Metriken älter als retention_days Tage.
+
+    system_metrics wird ausschließlich mit UTC-Zeitstempeln im Format
+    '+00:00' beschrieben (siehe _utc_now_iso); der Cutoff nutzt dasselbe
+    Format, damit der String-Vergleich in SQLite korrekt funktioniert.
+
+    Gibt die Anzahl gelöschter Zeilen zurück.
+    """
+    try:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)
+                  ).replace(microsecond=0).isoformat()
+        conn = _connect(db_path)
+        cursor = conn.cursor()
+        cursor.execute(
+            'DELETE FROM system_metrics WHERE timestamp < ?', (cutoff,))
+        deleted = cursor.rowcount
+        conn.commit()
+        conn.close()
+        if deleted:
+            logger.info("%d alte System-Metriken bereinigt (Retention %d Tage)",
+                        deleted, retention_days)
+        return deleted
+    except Exception as e:
+        logger.error(f"Fehler bei der System-Metriken-Bereinigung: {e}")
         return 0
 
 

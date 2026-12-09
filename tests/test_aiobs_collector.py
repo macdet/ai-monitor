@@ -136,13 +136,13 @@ class TestCollectAll:
     def test_collect_all_structure(self, collector):
         with patch.object(collector, "get_models", return_value=[{"id": "m"}]), \
              patch.object(collector, "get_activity", return_value=[{"id": 1}]), \
-             patch.object(collector, "get_system_metrics", return_value={"x": 1.0}), \
-             patch.object(collector, "get_stats", return_value={"total_requests": 5}):
+             patch.object(collector, "get_system_metrics", return_value={"x": 1.0}):
             data = collector.collect_all()
         assert set(data) == {"models", "activity", "system_metrics",
-                             "stats", "timestamp"}
+                             "timestamp"}
         assert data["models"] == [{"id": "m"}]
-        assert data["stats"]["total_requests"] == 5
+        assert data["activity"] == [{"id": 1}]
+        assert data["system_metrics"] == {"x": 1.0}
 
     def test_get_activity_passes_limit_param(self, collector):
         with patch.object(collector.session, "get",
@@ -161,7 +161,8 @@ class TestCollectAll:
 
 class TestDedupAcrossCollectRuns:
     """Regression: Zwei aufeinanderfolgende collect-Läufe mit überlappenden
-    Requests dürfen keine Duplikate erzeugen (Dedup über request_id-UNIQUE)."""
+    Requests dürfen keine Duplikate erzeugen (Dedup über den UNIQUE-Index
+    (request_id, timestamp))."""
 
     @staticmethod
     def _activity(request_id: int):
@@ -186,7 +187,6 @@ class TestDedupAcrossCollectRuns:
             "activity": [TestDedupAcrossCollectRuns._activity(i)
                          for i in request_ids],
             "system_metrics": {"llamaswap_memory_total_bytes": 1.0},
-            "stats": {},
             "timestamp": "2026-12-09T17:00:00+00:00",
         }
 

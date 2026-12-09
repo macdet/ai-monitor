@@ -17,6 +17,7 @@ from src.database.schema import (
     insert_requests,
     insert_system_metrics,
     prune_requests,
+    prune_system_metrics,
 )
 
 
@@ -88,13 +89,39 @@ class TestInsertRequests:
         assert rows[0]["output_tokens"] == 20
         assert rows[0]["cache_tokens"] == 5
 
-    def test_deduplication_by_request_id(self, db_path):
-        """Dasselbe request_id erneut einfügen ersetzt statt zu vervielfältigen."""
+    def test_same_request_polled_again_is_ignored(self, db_path):
+        """Gleicher Request (request_id UND timestamp) erneut eingefügt wird
+        verworfen (INSERT OR IGNORE); der erste Datensatz bleibt stehen."""
         insert_requests(db_path, [make_request(status=200)])
         insert_requests(db_path, [make_request(status=500)])
         rows = get_latest_requests(db_path)
         assert len(rows) == 1
-        assert rows[0]["resp_status_code"] == 500
+        assert rows[0]["resp_status_code"] == 200
+
+    def test_reused_request_id_after_restart_kept_separately(self, db_path):
+        """Regression P1-1: llama-swap vergibt Request-IDs ab dem Serverstart
+        aufsteigend. Nach einem Neustart wird eine ID wiederverwendet; der
+        neue Request (anderer Zeitstempel) darf die historische Zeile nicht
+        überschreiben oder ersetzen."""
+        insert_requests(db_path, [make_request(request_id=5,
+                                               timestamp="2026-12-08T10:00:00Z",
+                                               status=200)])
+        # Nach Serverneustart: ID 5 erneut vergeben, anderer Request
+        insert_requests(db_path, [make_request(request_id=5,
+                                               timestamp="2026-12-09T10:00:00Z",
+                                               status=500)])
+        rows = get_latest_requests(db_path, limit=100)
+        assert len(rows) == 2
+        assert {r["resp_status_code"] for r in rows} == {200, 500}
+        assert {r["timestamp"] for r in rows} == {"2026-12-08T10:00:00Z",
+                                                  "2026-12-09T10:00:00Z"}
+
+    def test_missing_request_id_not_deduplicated(self, db_path):
+        """Fehlende request_id (None) wird nicht dedupliziert, da SQLite
+        NULL-Werte im UNIQUE-Index als distinct behandelt."""
+        insert_requests(db_path, [make_request(request_id=None),
+                                  make_request(request_id=None)])
+        assert get_db_stats(db_path)["requests"] == 2
 
     def test_deduplication_across_calls(self, db_path):
         """Mehrfaches Polling mit überlappenden Requests erzeugt keine Duplikate."""
@@ -183,6 +210,111 @@ class TestPruneRequests:
     def test_no_prune_below_limit(self, db_path):
         insert_requests(db_path, [make_request(1), make_request(2)])
         assert prune_requests(db_path, max_requests=10) == 0
+
+
+class TestPruneSystemMetrics:
+    """Regression P2: system_metrics wächst ohne Retention unbegrenzt."""
+
+    @staticmethod
+    def _insert_metric(db_path, days_ago):
+        """Zeile mit UTC-Zeitstempel im Format von _utc_now_iso anlegen."""
+        import sqlite3
+        ts = (datetime.now(timezone.utc) - timedelta(days=days_ago)
+              ).replace(microsecond=0).isoformat()  # ...+00:00-Format
+        conn = sqlite3.connect(db_path)
+        conn.execute("INSERT INTO system_metrics (timestamp) VALUES (?)", (ts,))
+        conn.commit()
+        conn.close()
+
+    def test_removes_rows_older_than_retention(self, db_path):
+        self._insert_metric(db_path, days_ago=45)  # älter als 30 Tage
+        self._insert_metric(db_path, days_ago=10)  # innerhalb Retention
+        deleted = prune_system_metrics(db_path, retention_days=30)
+        assert deleted == 1
+        assert get_db_stats(db_path)["system_metrics"] == 1
+
+    def test_keeps_rows_within_retention(self, db_path):
+        self._insert_metric(db_path, days_ago=5)
+        assert prune_system_metrics(db_path, retention_days=30) == 0
+        assert get_db_stats(db_path)["system_metrics"] == 1
+
+
+class TestLegacySchemaMigration:
+    """Regression P1-1: Altes Schema (UNIQUE auf request_id allein) muss
+    verlustfrei auf den Composite-Dedup-Schlüssel migrieren."""
+
+    @staticmethod
+    def _create_legacy_db(path):
+        """DB mit Alt-Schema (request_id INTEGER UNIQUE) und Daten anlegen."""
+        import sqlite3
+        conn = sqlite3.connect(path)
+        conn.execute('''
+            CREATE TABLE requests (
+                id INTEGER PRIMARY KEY,
+                request_id INTEGER UNIQUE,
+                timestamp TEXT,
+                model TEXT,
+                req_path TEXT,
+                resp_status_code INTEGER,
+                input_tokens INTEGER,
+                output_tokens INTEGER,
+                cache_tokens INTEGER,
+                prompt_per_second REAL,
+                tokens_per_second REAL,
+                duration_ms INTEGER,
+                has_capture BOOLEAN,
+                fifo_priority TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        ''')
+        conn.execute('''
+            INSERT INTO requests
+                (request_id, timestamp, model, req_path, resp_status_code,
+                 input_tokens, output_tokens, cache_tokens, prompt_per_second,
+                 tokens_per_second, duration_ms, has_capture, fifo_priority)
+            VALUES
+                (1, '2026-12-08T10:00:00Z', 'm1', '/v1/chat/completions',
+                 200, 10, 20, 5, 100.0, 50.0, 100, 1, '0')
+        ''')
+        conn.commit()
+        conn.close()
+
+    def test_migration_preserves_data_and_allows_reused_ids(self, tmp_path):
+        db_path = str(tmp_path / "legacy.db")
+        self._create_legacy_db(db_path)
+
+        init_database(db_path)  # Migration muss laufen
+
+        # Historische Zeile ist unbeschädigt erhalten
+        rows = get_latest_requests(db_path, limit=100)
+        assert len(rows) == 1
+        assert rows[0]["request_id"] == 1
+        assert rows[0]["resp_status_code"] == 200
+        assert rows[0]["timestamp"] == "2026-12-08T10:00:00Z"
+
+        # Wiederverwendete request_id mit anderem Zeitstempel wird jetzt
+        # als eigener Datensatz gespeichert (kein Überschreiben mehr)
+        insert_requests(db_path, [make_request(request_id=1,
+                                               timestamp="2026-12-09T10:00:00Z",
+                                               status=500)])
+        rows = get_latest_requests(db_path, limit=100)
+        assert len(rows) == 2
+
+    def test_migration_is_idempotent(self, tmp_path):
+        db_path = str(tmp_path / "legacy2.db")
+        self._create_legacy_db(db_path)
+        init_database(db_path)
+        init_database(db_path)  # zweiter Aufruf: kein Rebuild, keine Datenverluste
+        assert get_db_stats(db_path)["requests"] == 1
+
+    def test_fresh_db_stays_on_new_schema(self, db_path):
+        """Frische DBs durchlaufen die Migration nicht und haben den
+        Composite-Index ab dem ersten Aufruf."""
+        import sqlite3
+        conn = sqlite3.connect(db_path)
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(requests)")}
+        conn.close()
+        assert "idx_requests_dedup" in indexes
 
 
 class TestGetDbStats:

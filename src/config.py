@@ -26,3 +26,12 @@ COLLECTOR_MAX_RETRIES = int(os.getenv("COLLECTOR_MAX_RETRIES", "3"))
 
 # Backoff-Basis in Sekunden (exponentiell: 1s, 2s, 4s, ...)
 RETRY_BACKOFF_SECONDS = float(os.getenv("RETRY_BACKOFF_SECONDS", "1.0"))
+
+# Retention für System-Metriken in Tagen; ältere Zeilen werden am Ende
+# eines Erhebungszyklus entfernt (requests werden über MAX_REQUESTS
+# begrenzt).
+SYSTEM_METRICS_RETENTION_DAYS = int(os.getenv("SYSTEM_METRICS_RETENTION_DAYS", "30"))
+
+# SQLite-Busy-Timeout in Millisekunden: puffert kurze Schreibkonflikte ab,
+# z. B. wenn ein collect-Zyklus und ein CLI-Aufruf gleichzeitig schreiben.
+DB_BUSY_TIMEOUT_MS = int(os.getenv("DB_BUSY_TIMEOUT_MS", "10000"))

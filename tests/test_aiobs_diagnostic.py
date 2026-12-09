@@ -170,6 +170,17 @@ class TestSlowRequests:
         assert len(slow) == 1
         assert slow[0]["details"]["overhead_ms"] == 39_000
 
+    def test_no_silent_limit_beyond_5000_requests(self, db_path):
+        """Regression P2-6: Die Diagnose darf Requests im Zeitfenster nicht
+        stumm auf 5000 begrenzen; der gruppierte Count muss alle erfassen."""
+        insert_requests(db_path, [
+            make_request(i, duration_ms=15_000) for i in range(1, 5002)
+        ])
+        slow = [f for f in DiagnosticEngine().run_diagnostics(db_path)
+                if f["type"] == "slow_request"]
+        assert len(slow) == 1
+        assert slow[0]["details"]["count"] == 5001
+
 
 class TestCacheLoss:
     def test_session_continuation_without_cache_is_flagged(self, db_path):
