@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import signal
+import socket
 import sys
 import time
 from pathlib import Path
@@ -49,9 +50,9 @@ def collect_ollama_models() -> list[dict[str, Any]]:
 
         return []
 
-    except urllib.error.Timeout:
-        # Log and return empty list on timeout
-        print("Ollama API timeout - skipping model collection", file=sys.stderr)
+    except (urllib.error.URLError, socket.timeout):
+        # Log and return empty list on timeout or connection error
+        print("Ollama API timeout/connection error - skipping model collection", file=sys.stderr)
         return []
     except Exception as e:
         print(f"Ollama models collection failed: {e}", file=sys.stderr)
@@ -198,7 +199,6 @@ def run_monitor(interval: float, once: bool, quiet: bool = False) -> None:
         adaptive_interval = get_next_interval(snapshot, interval)
         time.sleep(adaptive_interval)
 
-        
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="AI Monitor JSONL writer")
     parser.add_argument(
