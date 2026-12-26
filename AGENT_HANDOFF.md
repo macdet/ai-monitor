@@ -11,7 +11,9 @@ master enthaelt AI Observatory (Fast-Forward, nicht gepusht); Erhebung laeuft al
 done
 
 ### Arbeitsstand
-Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units installiert (Timer active, Linger=yes); isoliertes Venv angelegt, Root-.venv unveraendert; zwei Zyklen verifiziert (Exit 0); DB 696->763 requests, 0 Duplikate, integrity ok; Worktree entfernt; Deploy-Doku 95aafd9 committet; Backups mit SHA256SUMS. Dieser Commit schliesst ab.
+Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units installiert (Timer active, Linger=yes); isoliertes Venv angelegt, Root-.venv unveraendert; zwei Zyklen verifiziert (Exit 0); DB 696->763 requests, 0 Duplikate, integrity ok; Worktree entfernt; Deploy-Doku 95aafd9 committet; Backups mit SHA256SUMS.
+
+**Phase 1 (2026-12-26, nur in-place, keine Pfad-Aenderungen):** Vom Nutzer bestaetigte Host-Pruefung: `aiobs-collect.timer` (User-Unit) UND `ai-monitor.service` (System-Unit) laufen aktiv. Commits: `2b347a8` gute ungetrackte Dateien sichern (RUNBOOK, CLAUDE, History-Rotation), `a76add8` `monitor.py` `parse_args`-Einrueckung fixen + `util/gpu_stats.py` sysfs-Version uebernehmen (Timeout-Fix bleibt), `60e8159` Altlasten/Dashboards/Legacy/Nebenprojekte/Root-Tests/veraltete Doku und `util/{thermal,alert,action}_policy.py` + Policy-Tests nach `archive/` verschoben (kein `git clean`, `evaluate_thermal_and_alerts` bewusst nicht integriert). Doku-Commit folgt; `uv run pytest`-Ergebnis im Abschlussbericht.
 
 ### Vorgaben
 - Keine Aenderungen an llama-swap oder anderen laufenden Diensten; ai-monitor.service/thermal guard und alter Root-.venv bleiben unangetastet.
@@ -60,7 +62,8 @@ Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units insta
 ### Blocker
 
 ### Nächste Schritte
-- Kein Folgeauftrag offen. Optional (ausserhalb des Auftrags): vorbestehenden Bug monitor.py:52 (except urllib.error.Timeout) separat fixen.
+- Kein Folgeauftrag offen. Der fruehere Bug `monitor.py:52` (`except urllib.error.Timeout`) ist mit Phase 1 (`a76add8`) behoben (URLError/socket.timeout) und die eingerueckte `parse_args()` korrigiert.
+- Offen (Phase 2, nur auf Freigabe): History-Rotation in `monitor.py` verdrahten/planen; `ai-monitor.service`-Unit-Datei ins Repo holen oder als User-Unit nachfuehren; `POLLING_INTERVAL` entfernen/verwenden.
 
 ### Wiederverwendbare Abläufe
 - Muster: Dauerhafter Betrieb ohne Root via User-Units + Linger=yes; Lock im benutzereigenen %t.
@@ -68,8 +71,8 @@ Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units insta
 - Muster: DB ausserhalb des Checkouts (Environment=DATABASE_PATH); Sicherungen datiert mit SHA256SUMS vor Changes.
 - Muster: pytest mit fremdem Venv nur ueber direktes Binary oder UV_PROJECT_ENVIRONMENT-Override.
 
-### Git-Arbeitsstand
-- HEAD 95aafd976d6b5f00690f6285d76787d3124b2910 · master
+### Git-Arbeitsstand (Stand vor Phase 1; danach `git log` pruefen)
+- HEAD 95aafd976d6b5f00690f6285d76787d3124b2910 · master (Phase-1-Commits: 2b347a8, a76add8, 60e8159 + Doku-Commit)
 - ?? | AGENTS.md.before-20260601-152646
 - ?? | AGENTS.md.before-20260601-152710
 - ?? | AGENTS.md.before-20260601-152751
@@ -109,6 +112,8 @@ Deployment abgeschlossen: Merge d79fed8 auf master (kein Push); User-Units insta
 <!-- /universal-handoff:v1 -->
 
 # Universal Handoff - AI Observatory MVP 0.1
+
+> **Veraltet / überholt (Stand vor Merge, 2026-12-09):** Tests, `doctor`/`report`/`export` und Diagnose-Checks (`_check_model_status`, `_check_memory_usage`) sind inzwischen implementiert – siehe `README.md`, `deploy/DEPLOYMENT.md` und `tests/test_aiobs_*.py`. Die unten stehenden "Offenen Aufgaben" gelten nicht mehr.
 
 ## 🎯 Ursprünglicher Auftrag und Zielsetzung
 Entwicklung des "AI Observatory MVP 0.1" zur Überwachung, Diagnose und Analyse der lokalen KI-Infrastruktur (speziell `llama-swap`). 

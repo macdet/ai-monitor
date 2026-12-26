@@ -22,16 +22,21 @@ Betriebshandbuch für den lokalen AI-Stack-Monitor auf `ai-debian`.
 | `ai_thermal_guard.py` | Temperatur-Überwachung mit automatischen Gegenmaßnahmen (Modell entladen, Container stoppen) |
 | `monitor.py` | System-Monitor: sammelt GPU/Docker/Ollama/System-Daten und schreibt JSONL-History |
 
-### Aktueller Status (Live-Prüfung 2026-06-01)
+### Aktueller Status (vom Nutzer bestätigte Host-Prüfung 2026-12-26)
 
-- **Kein systemd-Service installiert** (`ai-thermal-guard.service` existiert als Datei, ist aber nicht in `/etc/systemd/system/` verlinkt)
-- **Kein Monitor-Prozess läuft dauerhaft**
-- Skripte werden manuell oder per Cron/screen/tmux gestartet
-- Letzter bekannter Lauf: `ai_thermal_guard.py` am 01.06.2026 13:37 Uhr
+- **Produkt A aktiv:** `aiobs-collect.timer` als User-Unit (AI Observatory, `src/`).
+- **Produkt B aktiv:** `ai-monitor.service` als System-Unit auf dem Host. Die Unit-Datei liegt nicht im Repo; im Repo existiert nur das Template `deploy/systemd/ai-thermal-guard.service`.
+- `deploy/systemd/ai-thermal-guard.service` ist eine Vorlage, kein Nachweis für die Host-Unit.
+- `quick.sh` und `WATCH.sh` existieren nicht (trotz früherer Erwähnungen); Live-Ansicht über `watch_aistack.sh` / `run-monitor.sh`.
+- History-Rotation existiert als Werkzeug (`scripts/prune_history.py`, `util/history_rotation.py`), ist aber weder in `monitor.py` verdrahtet noch geplant.
 
 ---
 
 ## 2. Komponenten und Architektur
+
+> **Produkt A (AI Observatory)** wird in diesem RUNBOOK nicht beschrieben: Einstieg `python -m src.cli.main`, Betrieb über `aiobs-collect.timer`, Details in `README.md` und `deploy/DEPLOYMENT.md`. Der Rest dieses RUNBOOKs beschreibt Produkt B.
+>
+> `ai_thermal_guard.py` nutzt **keine** `util/*_policy`-Module (eigene sysfs-/Ollama-/Entscheidungslogik, nur `util.alerts` für ntfy). Die Policy-Module liegen archiviert in `archive/legacy/policy/`. `monitor.py` nutzt nur `util/{gpu_stats,docker_stats,system_stats,state_classifier}`.
 
 ```
 ai_thermal_guard.py              monitor.py
@@ -79,10 +84,10 @@ ai_thermal_guard.py              monitor.py
 │   ├── state_classifier.py    # Zustandsklassifikation
 │   ├── alerts.py              # ntfy-Versand
 │   ├── ollama_control.py      # Modell entladen
-│   ├── status.py              # Status-Helfer
-│   └── build.py               # Build-Helfer
+│   └── status.py              # Status-Helfer
+│       (build.py + thermal/alert/action_policy.py archiviert – siehe archive/legacy/)
 ├── scripts/
-│   └── render_status.py       # Erzeugt AI-Worker-Status.md aus letztem Snapshot
+│   └── prune_history.py       # Kürzt history/monitor_history.jsonl (manuell, --dry-run möglich)
 ├── history/
 │   ├── monitor_history.jsonl  # 145 MB – alle Snapshots (monitor.py)
 │   └── thermal_guard.jsonl    # 3.2 MB – alle Thermal-Guard-Ereignisse
@@ -90,15 +95,13 @@ ai_thermal_guard.py              monitor.py
 │   ├── thermal_guard_state.json    # Aktueller Thermal-Guard-Zustand
 │   └── AI-Worker-Status.md         # Generierter Status-Report
 ├── tests/
-│   ├── test_alert_policy.py
-│   ├── test_action_policy.py
-│   └── test_monitor_integration.py
-├── quick.sh                  # Diagnose-Schnellcheck
-├── WATCH.sh                  # Live-GPU/Ollama/Docker-View
+│   ├── test_aiobs_*.py        # Produkt A (host-unabhängig)
+│   └── test_monitor_integration.py  # Produkt B, braucht Live-Host
+│       (Policy-Tests archiviert in archive/legacy/tests/)
 ├── watch_aistack.sh          # Live-Tail der monitor_history.jsonl
 ├── run-monitor.sh            # Starter für monitor.py
-├── ntfy_test.sh              # ntfy-Funktionstest
-└── gpu_watch_amd_smi.sh      # Rohdaten-Logger für amd-smi
+└── ntfy_test.sh              # ntfy-Funktionstest
+    (quick.sh / WATCH.sh / gpu_watch_amd_smi.sh existieren nicht mehr – archiviert in archive/legacy/)
 ```
 
 ---
@@ -150,9 +153,9 @@ cd /mnt/ai-bulk/projects/ai-monitor
 ./run-monitor.sh
 ```
 
-### 3.3 systemd-Service installieren
+### 3.3 systemd-Service (Vorlage)
 
-Der Service ist **nicht installiert**. Zur Aktivierung:
+Die Host-Unit heißt `ai-monitor.service` und ist auf dem Host aktiv (vom Nutzer bestätigt 2026-12-26); ihre Datei liegt nicht im Repo. Die folgende Vorlage `deploy/systemd/ai-thermal-guard.service` ist nur ein Installationsbeispiel – vor jedem Einsatz die tatsächlich installierte Unit prüfen:
 
 ```bash
 sudo cp deploy/systemd/ai-thermal-guard.service /etc/systemd/system/
@@ -193,13 +196,15 @@ Die `.env`-Datei im Projektroot wird von den Skripten automatisch geladen.
 
 ## 5. Diagnose-Befehle
 
-### Schnellcheck (alles in einem)
+### Schnellcheck
+
+`quick.sh` existiert nicht mehr (archiviert). Stattdessen manuell prüfen:
 
 ```bash
-./quick.sh
+systemctl status ai-monitor.service --no-pager
+journalctl -u ai-monitor.service -n 80 --no-pager
+tail -n 5 history/monitor_history.jsonl | python3 -m json.tool
 ```
-
-Zeigt: Service-Status, letzte Logs, Docker-Container, GPU-Metriken, letzte History-Einträge.
 
 ### Einzel-Checks
 
@@ -228,11 +233,9 @@ tail -n 5 history/monitor_history.jsonl | python3 -m json.tool
 
 ### Live-View
 
-```bash
-# GPU/Docker/Host-Live-Tabelle
-./WATCH.sh
+`WATCH.sh` existiert nicht mehr (archiviert). Monitor-History live verfolgen:
 
-# Monitor-History live verfolgen
+```bash
 ./watch_aistack.sh
 ```
 
@@ -261,7 +264,7 @@ Hysterese: Nach Abkühlen unter 80°C für 120s wird der Normalzustand wiederher
 - **Symptom**: Hotspot nähert sich 95°C, Lüfter hörbar
 - **Maßnahmen**:
   1. `systemctl status ai-thermal-guard.service` (falls installiert)
-  2. `./WATCH.sh` für Live-Werte
+  2. `./watch_aistack.sh` für Live-Werte
   3. Bei Bedarf: laufende Inference pausieren / ollama-Modell entladen
 - **Prävention**: Thermal-Guard dauerhaft laufen lassen (siehe 3.3)
 
@@ -287,25 +290,10 @@ Hysterese: Nach Abkühlen unter 80°C für 120s wird der Normalzustand wiederher
 
 ## 8. Datei-Größen-Warnung
 
-| Datei | Größe | Bemerkung |
-|---|---|---|
-| `history/monitor_history.jsonl` | **145 MB** | Wächst unbegrenzt – keine Rotation |
-| `history/thermal_guard.jsonl` | **3.2 MB** | ~4900 Einträge seit 2026-04 |
-
-Die `monitor_history.jsonl` sollte regelmäßig rotiert oder archiviert werden. Es gibt aktuell keine eingebaute Rotation.
+Größen in diesem Checkout (2026-12-26): `history/monitor_history.jsonl` 341 KB, `history/thermal_guard.jsonl` nicht vorhanden – auf dem Host können sie deutlich größer sein. Rotation ist als Werkzeug vorhanden (`python3 scripts/prune_history.py --dry-run`), aber weder in `monitor.py` verdrahtet noch geplant.
 
 ---
 
-## 9. Legacy-Dateien (nicht produktiv)
+## 9. Legacy-Dateien (archiviert, Phase 1, 2026-12-26)
 
-Diese Dateien sind veraltet oder wurden durch neuere Komponenten ersetzt:
-
-- `collectors.py` – ersetzt durch `monitor.py` + `util/*`
-- `legacy/*` – alte Monitor-Loops
-- `amd_smi_*.py` – Einzel-Skripte, ersetzt durch `util/gpu_stats.py`
-- `*.bak*` – Backup-Dateien
-- `*.bak.2026-*` – Zeitstempel-Backups
-- `log_amd_smi.py`, `quick_inspect.py` – Ad-hoc-Analyse-Skripte
-- `ai-monitor-spec.md` – Spezifikation (nicht ausführbar)
-- `PROJEKT_STATUS.md` – teilweise veraltet
-- `test_*.py` im Root – wurden nach `tests/` migriert
+Altlasten liegen jetzt unter `archive/` (Backups, Dashboards, `legacy/`, Nebenprojekte, Root-Ad-hoc-Tests, Policy-Module + Tests, veraltete Doku/Reports) – nichts wurde gelöscht, Pfade von `src/`, `monitor.py`, `util/`, `run-monitor.sh` und `deploy/` blieben unverändert. Veraltetes `install.sh` (base64-eingebettete Guard-Version) ist ebenfalls archiviert. `quick.sh`/`WATCH.sh` existieren nicht mehr.
