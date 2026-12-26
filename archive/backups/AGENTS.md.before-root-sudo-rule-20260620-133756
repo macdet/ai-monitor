@@ -1,0 +1,75 @@
+# AGENTS.md – ai-monitor
+
+Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+
+## Grundregel
+
+Arbeite immer defensiv.
+
+Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+
+Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+## Umgebung
+
+Wichtige bekannte Umgebung:
+
+- Proxmox/ASRock Host mit mehreren LXCs/VMs
+- CT220 / `ai-core-docker` betreibt den lokalen AI-Service-Stack
+- AI-Stack-Services: `ollama`, `open-webui`, `anythingllm`, `qdrant`, `searxng`, `homepage`
+- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
+- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+
+Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+## Strikte Sicherheitsregeln
+
+Nicht ungefragt ausführen:
+
+- `docker compose up`
+- `docker compose pull`
+- `docker compose down`
+- `docker compose restart`
+- `docker system prune`
+- `apt upgrade`
+- `reboot`
+- `pct stop`
+- `pct restart`
+- `qm stop`
+- `qm start`
+- Änderungen unter `/etc/pve/`
+- Änderungen an LXC-Konfigurationen
+- Änderungen an Docker-Compose-Dateien außerhalb dieses Projekts
+- Löschen von Logs, Datenbanken, Volumes oder App-Daten
+
+Erlaubt nach Prüfung:
+
+- Dateien im Monitor-Projekt lesen
+- Monitor-Skripte analysieren
+- kleine Skriptkorrekturen vornehmen
+- Syntaxchecks ausführen
+- Healthcheck-Kommandos lesen oder trocken testen
+- neue Report-Dateien im Projekt erzeugen
+- Dokumentation ergänzen
+
+## Secrets
+
+Keine Secrets ausgeben.
+
+Insbesondere nicht drucken:
+
+- ntfy Tokens
+- API Keys
+- `.env` Inhalte
+- Passwörter
+- SSH Keys
+- Cookies
+- Bearer Tokens
+- Datenbank-Zugangsdaten
+
+Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
+
+Beispiel:
+
+```bash
+sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env

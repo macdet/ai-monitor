@@ -58,3 +58,11 @@ venv/
 .opencode/
 history/opencode/
 Modelfile.devstral-opencode
+
+# Phase 1 (2026-12-26): stray backups / local agent state.
+# Tracked copies of archived backups live under archive/backups/ (force-added).
+*.before-*
+*.backup
+*.backup.*
+.claude/
+doit

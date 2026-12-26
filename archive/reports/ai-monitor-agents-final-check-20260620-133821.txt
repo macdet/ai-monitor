@@ -1,0 +1,46 @@
+=== AI MONITOR AGENTS FINAL CHECK ===
+2026-06-20T13:38:21+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== ROOT/SUDO RULES ===
+3:Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+17:- Proxmox/ASRock Host mit mehreren LXCs/VMs
+21:- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+36:- `pct stop`
+37:- `pct restart`
+77:## Root/Sudo-Schutz
+79:- Nicht ungefragt als root arbeiten.
+80:- Kein `sudo`, keine root-Kommandos und keine systemnahen Änderungen ohne ausdrückliche Freigabe.
+81:- Wenn der Prompt `root@ai-core-docker` zeigt, ist das CT220/root, nicht der Proxmox-Host.
+82:- Proxmox-Host-Kommandos wie `pct`, VM-/LXC-Änderungen oder systemd-Änderungen nur nach expliziter Freigabe und nur auf dem tatsächlich bestätigten Host ausführen.
+
+=== REQUIRED RULES PRESENT/MISSING ===
+PRESENT: defensive workflow
+PRESENT: minimal changes
+PRESENT: no auto starts
+PRESENT: no pulls
+PRESENT: no upgrades
+PRESENT: no restarts
+PRESENT: no root/sudo without approval
+PRESENT: no secrets
+PRESENT: monitor only
+PRESENT: no rebuild ai stack
+
+=== GIT STATUS SHORT ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? AGENTS.md.before-root-sudo-rule-20260620-133756
+?? RUNBOOK.md
+?? doit
+?? reports/

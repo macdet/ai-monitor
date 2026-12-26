@@ -1,0 +1,292 @@
+from __future__ import annotations
+
+import json
+import logging
+import subprocess
+from collections import deque
+from dataclasses import dataclass
+from collections import deque
+
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _safe_float(v: object) -> float | None:
+    try:
+        return float(v)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Data classes
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True)
+class GpuTemps:
+    edge: float | None
+    hotspot: float | None
+    mem: float | None
+
+
+@dataclass(slots=True)
+class ThermalDecision:
+    state: str                  # ok | warn | critical | unknown
+    temperature_c: float | None
+    temps_raw: GpuTemps | None  # alle Rohwerte für Logging / Debug
+    should_warn: bool
+    should_unload: bool
+    reason: str | None
+
+
+# ---------------------------------------------------------------------------
+# Policy
+# ---------------------------------------------------------------------------
+
+class ThermalPolicy:
+    """
+    Bewertet GPU-Temperaturen (via amd-smi) mit Hysterese.
+
+    Schwellenwerte (edge-basiert, RX 7900 XTX):
+      - warn      ≥ 85 °C
+      - critical  ≥ 95 °C
+      - unload    nach 3 kritischen Messungen in Folge
+      - recover   erst unter 75 °C zurück zu ok
+
+    Verbesserungen gegenüber v1:
+      - amd-smi --json statt rocm-smi CSV (stabiles Parsing)
+      - edge und hotspot werden getrennt behandelt (kein falsches Max)
+      - _latched_hot wird nur noch bei critical gesetzt (nicht bei warn)
+      - unknown-Warnung erst nach N aufeinanderfolgenden Fehlern
+      - GpuTemps-Dataclass für alle Rohwerte
+    """
+
+    def __init__(
+        self,
+        warn_temp_c: float = 85.0,
+        warn_hotspot_c: float = 85.0,
+        warn_mem_c: float = 85.0,
+        critical_temp_c: float = 95.0,
+        critical_hotspot_c: float = 95.0,
+        critical_mem_c: float = 95.0,
+        recover_temp_c: float = 75.0,
+        critical_hits_needed: int = 3,
+        history_size: int = 3,
+        gpu_index: int = 0,
+        unknown_hits_needed: int = 5,
+    ):
+        self.warn_temp_c = warn_temp_c
+        self.warn_hotspot_c = warn_hotspot_c
+        self.warn_mem_c = warn_mem_c
+        self.critical_temp_c = critical_temp_c
+        self.critical_hotspot_c = critical_hotspot_c
+        self.critical_mem_c = critical_mem_c
+        self.recover_temp_c = recover_temp_c
+        self.critical_hits_needed = critical_hits_needed
+        self.history_size = history_size
+        self.gpu_index = gpu_index
+        self.unknown_hits_needed = unknown_hits_needed
+
+        self.temps: Deque[float] = deque(maxlen=history_size)
+        self.states: Deque[str] = deque(maxlen=history_size)
+
+        self._latched_hot = False
+        self._consecutive_unknown = 0
+        self.history_size = history_size
+        self.gpu_index = gpu_index
+        self.unknown_hits_needed = unknown_hits_needed
+
+        self.temps: Deque[float] = deque(maxlen=history_size)
+        self.states: Deque[str] = deque(maxlen=history_size)
+
+        self._latched_hot = False
+        self._consecutive_unknown = 0
+
+    # ------------------------------------------------------------------
+    # amd-smi I/O
+    # ------------------------------------------------------------------
+
+    def _read_amd_smi(self) -> GpuTemps:
+        """
+        Ruft `amd-smi metric -g <idx> -t --json` auf und parst die Ausgabe.
+
+        Erwartet diese Struktur (ROCm 6 / amd-smi 24+):
+        {
+            "gpu_data": [{
+                "gpu": 0,
+                "temperature": {
+                    "edge":    {"value": 58, "unit": "C"},
+                    "hotspot": {"value": 83, "unit": "C"},
+                    "mem":     {"value": 64, "unit": "C"}
+                }
+            }]
+        }
+
+        Permission-Hinweis: Der ausführende User muss in der Gruppe `render`
+        sein:  sudo usermod -aG render <user>  + Service-Neustart.
+        """
+        try:
+            raw = subprocess.check_output(
+                [
+                    "amd-smi", "metric",
+                    "-g", str(self.gpu_index),
+                    "-t", "--json",
+                ],
+                timeout=5,
+                stderr=subprocess.DEVNULL,  # Permission-Warning unterdrücken
+            )
+        except FileNotFoundError:
+            log.error("amd-smi nicht gefunden – ist ROCm installiert?")
+            return GpuTemps(edge=None, hotspot=None, mem=None)
+        except subprocess.TimeoutExpired:
+            log.warning("amd-smi timeout (GPU %d)", self.gpu_index)
+            return GpuTemps(edge=None, hotspot=None, mem=None)
+        except subprocess.CalledProcessError as e:
+            log.warning("amd-smi exit %d (GPU %d)", e.returncode, self.gpu_index)
+            return GpuTemps(edge=None, hotspot=None, mem=None)
+
+        try:
+            data = json.loads(raw)
+            gpu_entry = next(
+                (g for g in data["gpu_data"] if g["gpu"] == self.gpu_index),
+                None,
+            )
+            if gpu_entry is None:
+                log.warning("amd-smi: GPU %d nicht in Ausgabe", self.gpu_index)
+                return GpuTemps(edge=None, hotspot=None, mem=None)
+
+            t = gpu_entry["temperature"]
+            return GpuTemps(
+                edge=    _safe_float(t.get("edge",    {}).get("value")),
+                hotspot= _safe_float(t.get("hotspot", {}).get("value")),
+                mem=     _safe_float(t.get("mem",     {}).get("value")),
+            )
+        except (KeyError, IndexError, json.JSONDecodeError) as e:
+            log.warning("amd-smi Parse-Fehler: %s", e)
+            return GpuTemps(edge=None, hotspot=None, mem=None)
+
+    # ------------------------------------------------------------------
+    # Temperaturauswahl
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _pick_temperature(temps: GpuTemps) -> float | None:
+        """
+        Regelgröße ist immer edge.
+        hotspot ist konstruktionsbedingt ~20-25°C höher (RX 7900 XTX)
+        und wird NICHT als Ersatz für edge verwendet – nur als letzter
+        Fallback mit konservativem Offset.
+        """
+        if isinstance(temps.edge, float):
+            return temps.edge
+
+        if isinstance(temps.hotspot, float):
+            log.debug(
+                "edge fehlt – nutze hotspot (%.1f °C) - 20 °C als Näherung",
+                temps.hotspot,
+            )
+            return temps.hotspot - 20.0
+
+        return None
+
+    # ------------------------------------------------------------------
+    # Zustandsbewertung
+    # ------------------------------------------------------------------
+
+    def evaluate(self) -> ThermalDecision:
+        """Liest GPU-Temperatur und gibt eine ThermalDecision zurück."""
+        raw = self._read_amd_smi()
+        current = self._pick_temperature(raw)
+
+        # --- kein Messwert ---
+        if current is None:
+            self._consecutive_unknown += 1
+            self.states.append("unknown")
+            noisy = self._consecutive_unknown >= self.unknown_hits_needed
+            log.debug(
+                "Temperatur nicht lesbar (Versuch %d/%d)",
+                self._consecutive_unknown,
+                self.unknown_hits_needed,
+            )
+            return ThermalDecision(
+                state="unknown",
+                temperature_c=None,
+                temps_raw=raw,
+                should_warn=noisy,
+                should_unload=False,
+                reason=(
+                    f"Keine GPU-Temperatur ({self._consecutive_unknown}×)"
+                    if noisy else None
+                ),
+            )
+
+        # gültiger Wert → unknown-Zähler zurücksetzen
+        self._consecutive_unknown = 0
+        self.temps.append(current)
+
+        # --- Zustandsbestimmung mit Hysterese ---
+        #
+        # _latched_hot wird NUR bei critical gesetzt (nicht bei warn).
+        # Rückkehr zu ok erst unter recover_temp_c.
+        #
+        if self._latched_hot and current > self.recover_temp_c:
+            # noch nicht abgekühlt: warn oder critical halten
+            state = "warn" if current < self.critical_temp_c else "critical"
+        elif current >= self.critical_temp_c:
+            state = "critical"
+            self._latched_hot = True
+        elif current >= self.warn_temp_c:
+            state = "warn"
+            # kein _latched_hot = True → warn allein löst keinen Latch aus
+        else:
+            state = "ok"
+            self._latched_hot = False
+
+        self.states.append(state)
+
+        log.debug(
+            "edge=%.1f°C hotspot=%s mem=%s → state=%s latch=%s history=%s",
+            current,
+            f"{raw.hotspot:.1f}°C" if raw.hotspot is not None else "–",
+            f"{raw.mem:.1f}°C"     if raw.mem     is not None else "–",
+            state,
+            self._latched_hot,
+            list(self.states),
+        )
+
+        # --- Reason-Text ---
+        if state == "critical":
+            parts = [f"GPU kritisch heiß: edge={current:.1f} °C"]
+            if raw.hotspot is not None:
+                parts.append(f"hotspot={raw.hotspot:.1f} °C")
+            if raw.mem is not None:
+                parts.append(f"mem={raw.mem:.1f} °C")
+            reason = " ".join(parts)
+        elif state == "warn":
+            parts = [f"GPU erhöhte Temperatur: edge={current:.1f} °C"]
+            if raw.hotspot is not None:
+                parts.append(f"hotspot={raw.hotspot:.1f} °C")
+            if raw.mem is not None:
+                parts.append(f"mem={raw.mem:.1f} °C")
+            reason = " ".join(parts)
+        else:
+            reason = None
+
+        # Model entladen, wenn die History voll mit "critical" erfüllt ist
+        should_unload = (
+            self._latched_hot 
+            and len(self.states) >= self.critical_hits_needed 
+            and all(s == "critical" for s in self.states)
+        )
+        return ThermalDecision(
+            state=state,
+            temperature_c=current,
+            temps_raw=raw,
+            should_warn=(state in {"warn", "critical"}),
+            should_unload=should_unload,
+            reason=reason,
+        )
+

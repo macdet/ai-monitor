@@ -1,0 +1,164 @@
+=== AGENTS ROOT/SUDO PATCH ===
+2026-06-20T13:37:56+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+BACKUP=AGENTS.md.before-root-sudo-rule-20260620-133756
+CHANGED=YES
+
+=== GIT DIFF AGENTS.md ===
+diff --git a/AGENTS.md b/AGENTS.md
+index b67d919..169a19c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,57 +1,82 @@
+-# AI-Monitor Projektregeln für OpenCode
++# AGENTS.md – ai-monitor
+ 
++Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+ 
+-Monitor für GPU, Ollama, Docker auf ai-debian.
++## Grundregel
+ 
+-## Test
+-python -c "from util import system_stats; print(system_stats.get_system_stats())"
++Arbeite immer defensiv.
+ 
+-## Entry point
+-python monitor.py
++Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+ 
+-## Sprache
++Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+ 
+-- Antworte dem Nutzer immer auf Deutsch.
+-- Auch Zusammenfassungen, Pläne, Rückfragen und Abschlussberichte müssen auf Deutsch sein.
+-- Code, Dateinamen, Befehle, Fehlermeldungen und API-Namen bleiben im Original.
+-- Interne Toolnamen dürfen Englisch bleiben.
++## Umgebung
+ 
+-## Arbeitsweise
++Wichtige bekannte Umgebung:
+ 
+-- Arbeite defensiv und in kleinen Schritten.
+-- Lies zuerst relevante Dateien, bevor du Änderungen vorschlägst.
+-- Ändere Dateien nur, wenn die Aufgabe ausdrücklich eine Umsetzung verlangt.
+-- Vor Änderungen: kurz erklären, welche Dateien geändert werden sollen und warum.
+-- Keine großen Refactorings ohne ausdrückliche Aufforderung.
+-- Keine unrelated files ändern.
+-- Keine Prompt-Dateien ändern, außer die Aufgabe verlangt es ausdrücklich.
++- Proxmox/ASRock Host mit mehreren LXCs/VMs
++- CT220 / `ai-core-docker` betreibt den lokalen AI-Service-Stack
++- AI-Stack-Services: `ollama`, `open-webui`, `anythingllm`, `qdrant`, `searxng`, `homepage`
++- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
++- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+ 
+-## Python
++Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+ 
+-- Python-Code soll lesbar, typisiert und gut testbar sein.
+-- Bestehenden Stil respektieren.
+-- Bei Monitoring-/Policy-Code besonders auf robuste Eingaben, klare Zustände und einfache Tests achten.
++## Strikte Sicherheitsregeln
+ 
+-## Sicherheit
++Nicht ungefragt ausführen:
+ 
+-- Bash-Befehle nur vorschlagen oder ausführen, wenn sie zur Aufgabe passen.
+-- Riskante Änderungen klar benennen.
++- `docker compose up`
++- `docker compose pull`
++- `docker compose down`
++- `docker compose restart`
++- `docker system prune`
++- `apt upgrade`
++- `reboot`
++- `pct stop`
++- `pct restart`
++- `qm stop`
++- `qm start`
++- Änderungen unter `/etc/pve/`
++- Änderungen an LXC-Konfigurationen
++- Änderungen an Docker-Compose-Dateien außerhalb dieses Projekts
++- Löschen von Logs, Datenbanken, Volumes oder App-Daten
+ 
++Erlaubt nach Prüfung:
+ 
+-## Technischer Kontext
++- Dateien im Monitor-Projekt lesen
++- Monitor-Skripte analysieren
++- kleine Skriptkorrekturen vornehmen
++- Syntaxchecks ausführen
++- Healthcheck-Kommandos lesen oder trocken testen
++- neue Report-Dateien im Projekt erzeugen
++- Dokumentation ergänzen
+ 
+-- Python 3.12, uv, systemd-Service; kein Docker-Service für den Monitor selbst.
+-- Zielsystem: ai-debian / AI-VM mit RX 7900 XTX und ROCm.
+-- Projektpfad: `/mnt/ai-bulk/projects/ai-monitor`.
+-- ntfy wird über `.env` und `util.alerts.py` genutzt; Auth über `NTFY_TOKEN`.
+-- Bei `rocm-smi`/`amd-smi`-Ausgaben auf stabile, maschinenlesbare Ausgabe achten; falls nötig `LC_ALL=C LANG=C` setzen.
++## Secrets
+ 
+-## Zusätzliche Constraints
++Keine Secrets ausgeben.
+ 
+-- Keine neuen Dependencies ohne explizite Freigabe.
+-- Tests bevorzugt über `uv run pytest`.
+-- Monitoring-, Guard- und Analyse-Rollen getrennt halten:
+-  - `monitor.py` sammelt und schreibt History.
+-  - `ai_thermal_guard.py` warnt/schützt als separater Guard.
+-  - `util.alerts.py` ist der zentrale ntfy-Transport.
+-  - Analyse bleibt in separaten Tools wie `util/analyze_power_segments.py`.
++Insbesondere nicht drucken:
++
++- ntfy Tokens
++- API Keys
++- `.env` Inhalte
++- Passwörter
++- SSH Keys
++- Cookies
++- Bearer Tokens
++- Datenbank-Zugangsdaten
++
++Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
++
++Beispiel:
++
++```bash
++sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
++
++## Root/Sudo-Schutz
++
++- Nicht ungefragt als root arbeiten.
++- Kein `sudo`, keine root-Kommandos und keine systemnahen Änderungen ohne ausdrückliche Freigabe.
++- Wenn der Prompt `root@ai-core-docker` zeigt, ist das CT220/root, nicht der Proxmox-Host.
++- Proxmox-Host-Kommandos wie `pct`, VM-/LXC-Änderungen oder systemd-Änderungen nur nach expliziter Freigabe und nur auf dem tatsächlich bestätigten Host ausführen.
+
+=== ROOT/SUDO RULE CHECK ===
+3:Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+17:- Proxmox/ASRock Host mit mehreren LXCs/VMs
+21:- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+36:- `pct stop`
+37:- `pct restart`
+77:## Root/Sudo-Schutz
+79:- Nicht ungefragt als root arbeiten.
+80:- Kein `sudo`, keine root-Kommandos und keine systemnahen Änderungen ohne ausdrückliche Freigabe.
+81:- Wenn der Prompt `root@ai-core-docker` zeigt, ist das CT220/root, nicht der Proxmox-Host.
+82:- Proxmox-Host-Kommandos wie `pct`, VM-/LXC-Änderungen oder systemd-Änderungen nur nach expliziter Freigabe und nur auf dem tatsächlich bestätigten Host ausführen.
+
+=== GIT STATUS SHORT ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? AGENTS.md.before-root-sudo-rule-20260620-133756
+?? RUNBOOK.md
+?? doit
+?? reports/

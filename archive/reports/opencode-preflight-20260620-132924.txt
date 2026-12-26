@@ -1,0 +1,110 @@
+=== OPENCODE PREFLIGHT ===
+2026-06-20T13:29:24+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== OPENCODE RUNTIME CHECK ===
+/home/macdet/.opencode/bin/opencode
+1.15.13
+
+=== PROJECT SAFETY / INSTRUCTION FILES ===
+./AGENTS.md
+./ai-monitor-spec.md
+./ai_thermal_guard.py
+./amd_smi_monitor.py
+./deploy/systemd/ai-thermal-guard.service
+./docs/ai-monitor-review-2026-05-04.md
+./docs/ai-monitor-status-2026-05-04.md
+./.git/hooks/fsmonitor-watchman.sample
+./.git/opencode
+./history/aider/AI-Monitor-Aider-Start.md
+./history/aider/monitor-readonly.aider
+./history/monitor_history.jsonl
+./history/reports/ai-monitor-file-inventory-2026-05-05.csv
+./history/reports/ai-monitor-file-inventory-2026-05-05.md
+./history/reports/ai-monitor-files.txt
+./history/snapshots/ai-monitor-wip-2026-04-27-2026.tar.gz
+./history/thermal_guard.jsonl
+./legacy/monitor_loop.py
+./monitor.py
+./monitor.py.bak
+./monitor.py.bak.2026-04-26-193853
+./__pycache__/ai_thermal_guard.cpython-312.pyc
+./__pycache__/monitor.cpython-312.pyc
+./__pycache__/monitor.cpython-313.pyc
+./.pytest_cache/README.md
+./README.md
+./reports/opencode-preflight-20260620-132924.txt
+./run-monitor.sh
+./state/thermal_guard_state.json
+./test_monitor.py
+./tests/__pycache__/test_monitor_integration.cpython-312-pytest-9.0.3.pyc
+./tests/test_monitor_integration.py
+
+=== TOPLEVEL FILES ===
+AGENTS.md
+AGENTS.md.before-20260601-152646
+AGENTS.md.before-20260601-152710
+AGENTS.md.before-20260601-152751
+.aider.chat.history.md
+.aider.conf.yml
+.aider.conventions2.md
+.aider.conventions.md
+.aider.input.history
+ai-monitor-spec.md
+ai_thermal_guard.py
+amd_smi_analysis.py
+amd_smi_monitor.py
+collectors.py
+.cursorignore
+.cursorrules
+doit
+.env
+.envrc
+.gitignore
+.gitignore.bak.2026-04-26-194804
+gpu_watch_amd_smi.sh
+INFO.md
+install.sh
+log_amd_smi.py
+monitor.py
+monitor.py.bak
+monitor.py.bak.2026-04-26-193853
+ntfy_test.sh
+ollama_laufzeit.sh
+PROJEKT_STATUS.md
+prompt1.md
+pyproject.toml
+.python-version
+quick_inspect.py
+quick.sh
+qwen3-coder-30b-local.Modelfile
+README.md
+RUNBOOK.md
+run-monitor.sh
+test_alert_logic.py
+test_collectors.py
+test_monitor.py
+test_ntfy.py
+test_ollama_control2.py
+test_system_stats_demo.py
+test_system_stats.py
+uv.lock
+watch_aistack.sh
+WATCH.sh
+
+=== GIT STATUS ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? RUNBOOK.md
+?? doit
+?? reports/

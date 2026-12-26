@@ -1,0 +1,147 @@
+=== AI MONITOR AGENTS RULES CHECK ===
+2026-06-20T13:35:05+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== AGENTS.md EXISTS ===
+-rw-rw-r-- 1 macdet macdet 2,1K  1. Jun 15:27 AGENTS.md
+
+=== AGENTS.md HEAD ===
+# AGENTS.md – ai-monitor
+
+Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+
+## Grundregel
+
+Arbeite immer defensiv.
+
+Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+
+Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+## Umgebung
+
+Wichtige bekannte Umgebung:
+
+- Proxmox/ASRock Host mit mehreren LXCs/VMs
+- CT220 / `ai-core-docker` betreibt den lokalen AI-Service-Stack
+- AI-Stack-Services: `ollama`, `open-webui`, `anythingllm`, `qdrant`, `searxng`, `homepage`
+- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
+- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+
+Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+## Strikte Sicherheitsregeln
+
+Nicht ungefragt ausführen:
+
+- `docker compose up`
+- `docker compose pull`
+- `docker compose down`
+- `docker compose restart`
+- `docker system prune`
+- `apt upgrade`
+- `reboot`
+- `pct stop`
+- `pct restart`
+- `qm stop`
+- `qm start`
+- Änderungen unter `/etc/pve/`
+- Änderungen an LXC-Konfigurationen
+- Änderungen an Docker-Compose-Dateien außerhalb dieses Projekts
+- Löschen von Logs, Datenbanken, Volumes oder App-Daten
+
+Erlaubt nach Prüfung:
+
+- Dateien im Monitor-Projekt lesen
+- Monitor-Skripte analysieren
+- kleine Skriptkorrekturen vornehmen
+- Syntaxchecks ausführen
+- Healthcheck-Kommandos lesen oder trocken testen
+- neue Report-Dateien im Projekt erzeugen
+- Dokumentation ergänzen
+
+## Secrets
+
+Keine Secrets ausgeben.
+
+Insbesondere nicht drucken:
+
+- ntfy Tokens
+- API Keys
+- `.env` Inhalte
+- Passwörter
+- SSH Keys
+- Cookies
+- Bearer Tokens
+- Datenbank-Zugangsdaten
+
+Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
+
+Beispiel:
+
+```bash
+sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+
+=== REQUIRED RULE KEYWORDS ===
+--- PATTERN: defensiv
+7:Arbeite immer defensiv.
+--- PATTERN: lesen
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+47:- Dateien im Monitor-Projekt lesen
+51:- Healthcheck-Kommandos lesen oder trocken testen
+--- PATTERN: erklären
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+--- PATTERN: minimal
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+--- PATTERN: kontroll
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+--- PATTERN: keine.*Starts
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+--- PATTERN: keine.*Pulls
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+--- PATTERN: keine.*Upgrades
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+--- PATTERN: keine.*Neustarts
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+--- PATTERN: root
+--- PATTERN: sudo
+--- PATTERN: env
+63:- `.env` Inhalte
+70:Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
+75:sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+--- PATTERN: token
+61:- ntfy Tokens
+67:- Bearer Tokens
+75:sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+--- PATTERN: secret
+55:## Secrets
+57:Keine Secrets ausgeben.
+75:sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+--- PATTERN: ntfy
+21:- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+61:- ntfy Tokens
+--- PATTERN: monitor
+1:# AGENTS.md – ai-monitor
+20:- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
+21:- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+47:- Dateien im Monitor-Projekt lesen
+48:- Monitor-Skripte analysieren
+--- PATTERN: protokoll
+23:Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+=== GIT STATUS SHORT ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? RUNBOOK.md
+?? doit
+?? reports/

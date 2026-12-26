@@ -1,0 +1,81 @@
+=== AI MONITOR SAFETY DIGEST ===
+2026-06-20T13:31:13+00:00
+SOURCE=reports/ai-monitor-safety-review-20260620-133039.txt
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== REPORT SIZE ===
+1035 reports/ai-monitor-safety-review-20260620-133039.txt
+33960 reports/ai-monitor-safety-review-20260620-133039.txt
+
+=== GIT STATUS ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? RUNBOOK.md
+?? doit
+?? reports/
+
+
+=== DIFF STAT ===
+ AGENTS.md | 98 +++++++++++++++++++++++++++++++++++++--------------------------
+ 1 file changed, 58 insertions(+), 40 deletions(-)
+
+
+=== STAGED DIFF STAT ===
+ WATCH.sh                                     |  16 ++++
+ docs/fritzbox-flask-phonebook-mvp.mdquick.sh | 132 +++++++++++++++++++++++++++
+ monitor.py                                   |   4 +
+ quick.sh                                     |  29 ++++++
+ scripts/render_status.py                     |  64 +++++++++++++
+ src/fritzbox_suite/web/AGENTS.md             | 125 +++++++++++++++++++++++++
+ 6 files changed, 370 insertions(+)
+
+
+=== AGENTS HEAD IMPORTANT LINES ===
+1:# AGENTS.md – ai-monitor
+7:Arbeite immer defensiv.
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+20:- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
+21:- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+23:Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+27:Nicht ungefragt ausführen:
+30:- `docker compose pull`
+32:- `docker compose restart`
+34:- `apt upgrade`
+36:- `pct stop`
+37:- `pct restart`
+38:- `qm stop`
+39:- `qm start`
+47:- Dateien im Monitor-Projekt lesen
+48:- Monitor-Skripte analysieren
+51:- Healthcheck-Kommandos lesen oder trocken testen
+55:## Secrets
+57:Keine Secrets ausgeben.
+59:Insbesondere nicht drucken:
+61:- ntfy Tokens
+63:- `.env` Inhalte
+67:- Bearer Tokens
+70:Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
+75:sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+
+=== MONITOR ENTRYPOINTS FOUND ===
+617:--- monitor.py
+739:--- ai_thermal_guard.py
+861:--- amd_smi_monitor.py
+983:--- watch_aistack.sh
+991:--- WATCH.sh
+1009:--- run-monitor.sh
+
+=== ENV FILE NAMES ONLY ===
+./.env
+./.envrc

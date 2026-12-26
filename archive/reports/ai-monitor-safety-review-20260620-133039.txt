@@ -1,0 +1,1035 @@
+=== AI MONITOR SAFETY REVIEW ===
+2026-06-20T13:30:39+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== OPENCODE ===
+/home/macdet/.opencode/bin/opencode
+1.15.13
+
+=== GIT STATUS PORCELAIN ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? RUNBOOK.md
+?? doit
+?? reports/
+
+=== GIT DIFF STAT ONLY ===
+ AGENTS.md | 98 +++++++++++++++++++++++++++++++++++++--------------------------
+ 1 file changed, 58 insertions(+), 40 deletions(-)
+
+=== GIT STAGED DIFF STAT ONLY ===
+ WATCH.sh                                     |  16 ++++
+ docs/fritzbox-flask-phonebook-mvp.mdquick.sh | 132 +++++++++++++++++++++++++++
+ monitor.py                                   |   4 +
+ quick.sh                                     |  29 ++++++
+ scripts/render_status.py                     |  64 +++++++++++++
+ src/fritzbox_suite/web/AGENTS.md             | 125 +++++++++++++++++++++++++
+ 6 files changed, 370 insertions(+)
+
+=== GIT NAME STATUS ===
+M	AGENTS.md
+
+=== GIT STAGED NAME STATUS ===
+A	WATCH.sh
+A	docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M	monitor.py
+A	quick.sh
+A	scripts/render_status.py
+A	src/fritzbox_suite/web/AGENTS.md
+
+=== SAFETY FILE: AGENTS.md ===
+# AGENTS.md – ai-monitor
+
+Dieses Projekt überwacht den lokalen ASRock/Proxmox/AI-Stack. Änderungen müssen vorsichtig, nachvollziehbar und in kleinen Schritten erfolgen.
+
+## Grundregel
+
+Arbeite immer defensiv.
+
+Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+
+Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+## Umgebung
+
+Wichtige bekannte Umgebung:
+
+- Proxmox/ASRock Host mit mehreren LXCs/VMs
+- CT220 / `ai-core-docker` betreibt den lokalen AI-Service-Stack
+- AI-Stack-Services: `ollama`, `open-webui`, `anythingllm`, `qdrant`, `searxng`, `homepage`
+- Monitor-Projekt liegt typischerweise unter `/mnt/ai-bulk/projects/ai-monitor`
+- Monitoring kann mit systemd, Shell, Python, Docker-Checks, Healthchecks und ntfy zusammenhängen
+
+Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+## Strikte Sicherheitsregeln
+
+Nicht ungefragt ausführen:
+
+- `docker compose up`
+- `docker compose pull`
+- `docker compose down`
+- `docker compose restart`
+- `docker system prune`
+- `apt upgrade`
+- `reboot`
+- `pct stop`
+- `pct restart`
+- `qm stop`
+- `qm start`
+- Änderungen unter `/etc/pve/`
+- Änderungen an LXC-Konfigurationen
+- Änderungen an Docker-Compose-Dateien außerhalb dieses Projekts
+- Löschen von Logs, Datenbanken, Volumes oder App-Daten
+
+Erlaubt nach Prüfung:
+
+- Dateien im Monitor-Projekt lesen
+- Monitor-Skripte analysieren
+- kleine Skriptkorrekturen vornehmen
+- Syntaxchecks ausführen
+- Healthcheck-Kommandos lesen oder trocken testen
+- neue Report-Dateien im Projekt erzeugen
+- Dokumentation ergänzen
+
+## Secrets
+
+Keine Secrets ausgeben.
+
+Insbesondere nicht drucken:
+
+- ntfy Tokens
+- API Keys
+- `.env` Inhalte
+- Passwörter
+- SSH Keys
+- Cookies
+- Bearer Tokens
+- Datenbank-Zugangsdaten
+
+Wenn eine `.env` oder Konfigurationsdatei relevant ist, nur Variablennamen anzeigen, nicht Werte.
+
+Beispiel:
+
+```bash
+sed -E 's/(TOKEN|KEY|SECRET|PASSWORD|PASS|AUTH)=.*/\1=***REDACTED***/I' .env
+
+=== README HEAD ===
+# AI Monitor
+
+AI System Monitor für Ollama, Docker und GPU Ressourcen.
+
+## Funktionen
+
+- Überwachung von Ollama-Modellen und deren Ausführung auf CPU/GPU
+- Überwachung von Docker-Containern (Status und Gesundheit)
+- Überwachung von GPU VRAM-Auslastung
+- Benachrichtigung über ntfy bei Problemen
+
+## Abhängigkeiten
+
+- Python 3.12+
+- Docker
+- rocm-smi (für GPU-Statistiken)
+
+## Konfiguration
+
+Umgebungsvairablen:
+
+- `NTFY_URL` - ntfy Server URL (Standard: http://192.168.178.183:7777)
+- `NTFY_TOPIC` - ntfy Topic (Standard: ai-monitor)
+- `OLLAMA_API_BASE` - Ollama API URL (Standard: http://localhost:11434)
+- `ROCM_SMI_PATH` - Pfad zu rocm-smi (Standard: /opt/rocm/bin/rocm-smi)
+
+## Setup
+
+```bash
+# Erstelle virtuelle Umgebung
+python -m venv .venv
+source .venv/bin/activate
+
+# Installiere Abhängigkeiten
+pip install -e .
+```
+
+## Nutzung
+
+```bash
+python monitor.py
+```
+
+## Überwachte Container
+
+- ollama
+- anythingllm
+- open-webui
+- qdrant
+- searxng
+- homepage
+=== RUNBOOK HEAD ===
+# RUNBOOK: ai-monitor
+
+Betriebshandbuch für den lokalen AI-Stack-Monitor auf `ai-debian`.
+
+---
+
+## 1. Übersicht
+
+### Zweck
+
+Überwachung des lokalen AI-Stacks auf einem ASRock/Proxmox-Host mit:
+
+- **GPU**: AMD RX 7900 XTX (24 GB VRAM), ROCm 6.x
+- **Ollama**: Lokale LLM-Inference
+- **Docker-Container**: `ollama`, `open-webui`, `anythingllm`, `qdrant`, `searxng`, `homepage`
+- **Benachrichtigung**: ntfy (192.168.178.183:7777)
+
+### Zwei Monitor-Komponenten
+
+| Komponente | Aufgabe |
+|---|---|
+| `ai_thermal_guard.py` | Temperatur-Überwachung mit automatischen Gegenmaßnahmen (Modell entladen, Container stoppen) |
+| `monitor.py` | System-Monitor: sammelt GPU/Docker/Ollama/System-Daten und schreibt JSONL-History |
+
+### Aktueller Status (Live-Prüfung 2026-06-01)
+
+- **Kein systemd-Service installiert** (`ai-thermal-guard.service` existiert als Datei, ist aber nicht in `/etc/systemd/system/` verlinkt)
+- **Kein Monitor-Prozess läuft dauerhaft**
+- Skripte werden manuell oder per Cron/screen/tmux gestartet
+- Letzter bekannter Lauf: `ai_thermal_guard.py` am 01.06.2026 13:37 Uhr
+
+---
+
+## 2. Komponenten und Architektur
+
+```
+ai_thermal_guard.py              monitor.py
+       │                              │
+       │  ┌──────────────────────┐    │
+       ├──│ util/gpu_stats.py    │◄───┤    GPU via rocm-smi / sysfs
+       │  │ util/docker_stats.py │◄───┤    Docker stats
+       │  │ util/ollama_stats.py │◄───┤    Ollama API (localhost:11434)
+       │  │ util/system_stats.py │◄───┤    CPU / RAM / Disk
+       │  └──────────────────────┘    │
+       │                              │
+       │  ┌──────────────────────┐    │
+       ├──│ util/thermal_policy │    │    Hysterese-basierte Temperatur-Bewertung
+       │  │ util/alert_policy   │    │    Alert-Logik (CPU-Fallback, VRAM-Leak, Hang)
+       │  │ util/action_policy  │◄───┤    Aktion-Logik (Unload/Restart/Notify)
+       │  └──────────────────────┘    │
+       │                              │
+       │  ┌──────────────────────┐    │
+       ├──│ util/alerts.py       │◄───┤    ntfy-Benachrichtigung
+       │  │ util/state_classifier│◄───┤    Zustandsklassifikation
+       │  └──────────────────────┘    │
+       │                              │
+       │  history/thermal_guard.jsonl │    History-Datei (Thermal Guard)
+       │  state/thermal_guard_state   │    Persistenter Zustand (Thermal Guard)
+       │  history/monitor_history.jsonl│   History-Datei (monitor.py)
+```
+
+### Dateipfade (alle relativ zum Projektroot)
+
+```
+/mnt/ai-bulk/projects/ai-monitor/
+├── ai_thermal_guard.py        # Thermal-Guard-Daemon (Hauptkomponente)
+├── monitor.py                 # System-Monitor (JSONL-Logger)
+├── .env                       # Konfiguration (KEINE Secrets im Git-Index)
+├── deploy/systemd/
+│   └── ai-thermal-guard.service    # systemd-Unit (nicht installiert)
+├── util/
+│   ├── gpu_stats.py           # GPU-Statistiken via rocm-smi/sysfs
+│   ├── docker_stats.py        # Docker-Container-Stats
+│   ├── ollama_stats.py        # Ollama-Modell-Liste
+│   ├── system_stats.py        # CPU/RAM/Disk-Temperatur
+│   ├── thermal_policy.py      # Thermal-Policy (Hysterese)
+│   ├── alert_policy.py        # Zentrale Alert-Logik
+│   ├── action_policy.py       # Aktions-Logik
+│   ├── state_classifier.py    # Zustandsklassifikation
+│   ├── alerts.py              # ntfy-Versand
+│   ├── ollama_control.py      # Modell entladen
+│   ├── status.py              # Status-Helfer
+│   └── build.py               # Build-Helfer
+├── scripts/
+│   └── render_status.py       # Erzeugt AI-Worker-Status.md aus letztem Snapshot
+├── history/
+│   ├── monitor_history.jsonl  # 145 MB – alle Snapshots (monitor.py)
+│   └── thermal_guard.jsonl    # 3.2 MB – alle Thermal-Guard-Ereignisse
+├── state/
+│   ├── thermal_guard_state.json    # Aktueller Thermal-Guard-Zustand
+│   └── AI-Worker-Status.md         # Generierter Status-Report
+├── tests/
+│   ├── test_alert_policy.py
+│   ├── test_action_policy.py
+│   └── test_monitor_integration.py
+├── quick.sh                  # Diagnose-Schnellcheck
+├── WATCH.sh                  # Live-GPU/Ollama/Docker-View
+├── watch_aistack.sh          # Live-Tail der monitor_history.jsonl
+├── run-monitor.sh            # Starter für monitor.py
+├── ntfy_test.sh              # ntfy-Funktionstest
+└── gpu_watch_amd_smi.sh      # Rohdaten-Logger für amd-smi
+```
+
+---
+
+## 3. Betrieb
+
+### 3.1 Thermal-Guard manuell starten
+
+```bash
+cd /mnt/ai-bulk/projects/ai-monitor
+
+# Einmaliger Test (Dry-Run – keine Aktionen)
+.venv/bin/python ai_thermal_guard.py --once --dry-run
+
+# Dauerbetrieb (alle 10 Sekunden)
+.venv/bin/python ai_thermal_guard.py --interval 10
+```
+
+Der Thermal-Guard überwacht GPU-Temperatur und führt bei Überschreitung automatisch Aktionen aus (Modell entladen, bei Emergency Container stoppen). `--dry-run` verhindert alle destruktiven Aktionen.
+
+Wichtige CLI-Parameter:
+
+| Parameter | Default | Beschreibung |
+|---|---|---|
+| `--interval` | 10 | Messintervall in Sekunden |
+| `--once` | – | Nur einmal messen und beenden |
+| `--dry-run` | – | Keine Aktionen ausführen |
+| `--allow-stop-container` | – | Bei EMERGENCY Docker-Container stoppen (deaktiviert!) |
+| `--warn-hotspot` | 88°C | Warnschwelle Hotspot |
+| `--hard-hotspot` | 95°C | Harte Grenze → Modell entladen |
+| `--emergency-hotspot` | 100°C | Notfall → Container stoppen |
+| `--cooldown` | 300s | Cooldown-Dauer nach Aktion |
+
+### 3.2 System-Monitor starten
+
+```bash
+cd /mnt/ai-bulk/projects/ai-monitor
+
+# Dauerbetrieb mit Live-Ausgabe (alle 5 Sekunden)
+.venv/bin/python monitor.py
+
+# Einmaliger Snapshot
+.venv/bin/python monitor.py --once
+
+# Intervall 20s, ohne Terminal-Ausgabe
+.venv/bin/python monitor.py --interval 20 --quiet
+
+# Oder via Wrapper
+./run-monitor.sh
+```
+
+### 3.3 systemd-Service installieren
+
+Der Service ist **nicht installiert**. Zur Aktivierung:
+
+```bash
+sudo cp deploy/systemd/ai-thermal-guard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable ai-thermal-guard.service
+sudo systemctl start ai-thermal-guard.service
+```
+
+---
+
+## 4. Konfiguration (.env)
+
+Die `.env`-Datei im Projektroot wird von den Skripten automatisch geladen.
+
+**`.env` ist in `.gitignore` und nicht im Git-Index – sicher.**
+
+| Variable | Default | Bedeutung |
+|---|---|---|
+| `AMD_SMI_PATH` | `/usr/bin/amd-smi` | Pfad zu amd-smi |
+| `NTFY_URL` | `http://192.168.178.183:7777` | ntfy-Server |
+| `NTFY_TOKEN` | – | ntfy-Auth-Token |
+| `NTFY_TOPIC` | `ai-monitor` | ntfy-Topic |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama-API-Base |
+| `AI_MONITOR_POLL_INTERVAL` | 15 | Poll-Intervall (s) |
+| `THERMAL_WARN_C` | 85 | Warnschwelle GPU (°C) |
+
+=== IMPORTANT FILE HEADS WITHOUT .env ===
+
+--- ai-monitor-spec.md
+# ai-monitor – Projektspezifikation v2
+
+## Kontext & Ziel
+
+Monitoring-Daemon für den lokalen AI-Stack auf `ai-debian` (192.168.178.182).
+Hardware: ASRock B650M Pro RS, AMD RX 7900 XTX (24 GB VRAM), ROCm 6.x.
+
+**Primärziel:** Erkennen welches Ollama-Modell mit welchen Tools (Aider, Cursor,
+OpenWebUI) die besten Ergebnisse liefert – quantifiziert durch Metriken.
+
+**Drei Output-Kanäle:**
+1. ntfy-Alerts (192.168.178.183:7777) – kritische Ereignisse
+2. REST-API (lokaler HTTP-Server) – für Homepage-Widget und Benchmark-Zugriff
+3. Benchmark-Reports (JSON/SQLite) – Modellvergleich persistent
+
+---
+
+## Architektur
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    ai-monitor daemon                     │
+│                                                         │
+│  ┌──────────┐  ┌──────────┐  ┌─────────────────────┐  │
+│  │ Monitor  │  │Benchmark │  │    REST API          │  │
+│  │  Loop    │  │ Runner   │  │  (FastAPI :8765)     │  │
+│  │ 15s tick │  │ on-demand│  │  /metrics /benchmark │  │
+│  └────┬─────┘  └────┬─────┘  └──────────────────────┘  │
+│       │              │                                   │
+│  ┌────▼──────────────▼──────────────────────────────┐   │
+│  │              Collector Layer                      │   │
+│  │  gpu_stats  │  ollama_stats  │  docker_stats     │   │
+│  └────┬─────────────────────────────────────────────┘   │
+│       │                                                  │
+│  ┌────▼──────────────────────────────────────────────┐  │
+│  │              Policy Layer (stateful)               │  │
+│  │  ThermalPolicy  │  AlertPolicy  │  ActionPolicy   │  │
+│  └────┬──────────────────────────────────────────────┘  │
+│       │                                                  │
+│  ┌────▼──────────────────────────────────────────────┐  │
+│  │              Output Layer                          │  │
+│  │  NtfyAlerter  │  StateStore  │  BenchmarkStore   │  │
+│  └───────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Modul-Übersicht
+
+### `util/gpu_stats.py` ✅ (vorhanden, stabil)
+- `get_gpu_stats(gpu_index=0) -> GpuStats`
+- Nutzt `amd-smi metric -g 0 -u -p -t -m --json`
+- `GpuStats`: edge/hotspot/mem Temp, VRAM used/total/ratio, gpu_use, power_w
+
+### `util/thermal_policy.py` ✅ (vorhanden, stabil)
+- Hysterese-Zustandsmaschine: ok / warn / critical / unknown
+- Latch nur bei critical, unknown-Spam-Schutz
+- Schwellenwerte: warn=85°C, critical=95°C, recover=75°C (edge-basiert)
+
+### `util/ollama_stats.py` ✅ (vorhanden)
+Erweiterung nötig:
+- `get_loaded_models() -> list[LoadedModel]`
+- `LoadedModel`: name, size_gb, processor (GPU%/CPU%), context, vram_gb
+- Erkennung CPU-Fallback: `processor` enthält "CPU"-Anteil > 20%
+
+### `util/docker_stats.py` ✅ (vorhanden)
+Keine Änderung nötig.
+
+### `util/alert_policy.py` 🆕 (neu)
+Zentrale Alert-Logik, getrennt von monitor.py:
+
+```python
+@dataclass
+class AlertEvent:
+    level: str        # warn | critical
+    category: str     # thermal | gpu | ollama | docker
+    message: str
+    once: bool        # True = nur bei Zustandswechsel senden
+```
+
+**Die 3 kritischen Alert-Typen:**
+
+```
+ALERT_CPU_FALLBACK:
+  Trigger: LoadedModel.cpu_pct > 20%
+  Bedeutung: Modell nicht vollständig auf GPU
+  Aktion: Log + ntfy (once=True, nur bei Wechsel)
+
+ALERT_OLLAMA_HANG:
+  Trigger: Ollama-Prozess läuft (docker ps ok) ABER
+           GET /api/tags antwortet nicht innerhalb 3s
+  Bedeutung: Ollama hängt trotz laufendem Container
+  Aktion: Log + ntfy + optional Container-Restart
+
+ALERT_VRAM_LEAK:
+  Trigger: gpu.vram_used_gib > 2.0 AND ollama ps gibt keine Modelle zurück
+  Bedeutung: VRAM belegt ohne aktives Modell → Leak oder Zombie-Prozess
+  Aktion: Log + ntfy (critical)
+```
+
+### `util/action_policy.py` 🆕 (neu)
+Aktor-Logik – trennt Entscheidung von Ausführung:
+
+```python
+class ActionPolicy:
+    def evaluate(self, state: SystemState) -> list[Action]:
+        # Gibt Liste von Actions zurück, monitor.py führt sie aus
+        # Actions: UnloadModel | RestartContainer | SendAlert | NoOp
+```
+
+### `util/benchmark_runner.py` 🆕 (neu)
+
+```python
+@dataclass
+class BenchmarkConfig:
+    model: str
+    prompts: list[str]          # Standard-Prompt-Suite
+    tool: str                   # "aider" | "cursor" | "openwebui" | "direct"
+    context_length: int = 4096
+
+--- PROJEKT_STATUS.md
+---
+title: AI Monitor Projekt Status
+version: 1.0
+---
+
+# AI Monitor Projekt Status
+
+## 1. Übersicht aller Module und ihre Funktion
+
+### Hauptmodule
+
+- **monitor.py**: Hauptüberwachungslogik
+  - Sammelt GPU-Statistiken, Docker-Stats und Ollama-Modelle
+  - Klassifiziert den Systemzustand
+  - Schreibt Daten in History-Datei
+  - Gibt Live-Ausgabe im Terminal aus
+
+- **util.gpu_stats**: GPU-Statistik-Sammlung
+  - Ruft GPU-Informationen mit rocm-smi ab
+  - Erkennt Fehler und thermische Probleme
+
+- **util.docker_stats**: Docker-Container-Überwachung
+  - Sammelt Status- und Health-Informationen von Containern
+  - Überwacht spezifische Container (ollama, anythingllm, etc.)
+
+- **util.state_classifier**: Zustandsklassifizierung
+  - Bewertet Sammlung zur Ermittlung des aktuellen Systemzustands
+  - Definiert verschiedene Zustände (aktiv, idle, kritisch, etc.)
+  - Gibt Empfehlungen basierend auf dem Zustand
+
+### Konfiguration
+
+- **.env**: Umgebungsvariablen für ntfy-Einstellungen
+- **history/monitor_history.jsonl**: Speichert historische Daten
+- **monitor.py**: Hauptscript zur Ausführung
+
+## 2. Wie man den Monitor startet und stoppt
+
+### Starten
+
+```bash
+# Standardstart ( kontinuierliche Überwachung)
+python monitor.py
+
+# Einmaliger Snapshot
+python monitor.py --once
+
+# Mit spezifischem Intervall (z.B. 10 Sekunden)
+python monitor.py --interval 10
+
+# Ohne Live-Ausgabe
+python monitor.py --quiet
+
+# Einzelne Ausführung mit Stille
+python monitor.py --once --quiet
+```
+
+### Stoppen
+
+Der Monitor wird mit `Ctrl+C` beendet.
+
+## 3. Wie man die gesammelten Werte ansieht
+
+### History-Datei
+
+Die historischen Daten werden in `history/monitor_history.jsonl` gespeichert.
+
+```bash
+# Anzeigen der letzten 10 Einträge
+tail -n 10 history/monitor_history.jsonl
+
+# Anzeigen aller Einträge
+cat history/monitor_history.jsonl
+
+# Filtern nach Zustand
+grep "active_inference" history/monitor_history.jsonl
+```
+
+### CLI-Ausgabe
+
+Die Live-Ausgabe zeigt aktuelle Werte an:
+
+```
+2025-01-01 12:00:00 | edge=65°C | hotspot=72°C | mem=68°C | gpu=45% | vram=32% | power=120W | models=llama3:8b,phi3:3b | error=- | docker_error=-
+```
+
+### Verarbeitung historischer Daten
+
+Ein einfacher Skript zur Analyse der History:
+
+```bash
+# Umrechnung in CSV für Tabellenverarbeitung
+python -c "
+import json
+import sys
+with open('history/monitor_history.jsonl') as f:
+    for line in f:
+        data = json.loads(line)
+        print(f'{data[\"timestamp\"]},{data.get(\"gpu_temp\", \"-\")},{data.get(\"vram_percent\", \"-\" )}')
+"
+```
+
+## 4. Was bereits ausgewertet wird und was noch fehlt
+
+### Bereits ausgewertet
+
+- GPU-Temperatur (edge, hotspot, memory)
+- GPU-Auslastung (%)
+- VRAM-Auslastung (%)
+- Leistungsaufnahme (W)
+- Aktive Ollama-Modelle
+- Docker-Status von Containern
+- Thermische Warnungen
+- Kritische Zustände (überhitzen)
+- Modell-Idle-Zustände
+- Fehlermeldungen
+
+### Noch fehlende Auswertungen
+
+- CPU-Auslastung
+
+--- INFO.md
+Aufruf
+
+
+# TEST
+
+journalctl -u ai-monitor.service -n 80 --no-pager
+
+
+
+--- monitor.py
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+try:
+    import psutil
+    PSUTIL_AVAILABLE = True
+except ImportError:
+    PSUTIL_AVAILABLE = False
+
+from util.gpu_stats import collect_gpu_stats
+from util.docker_stats import collect_docker_stats
+from util.state_classifier import classify_snapshot
+
+
+PROJECT_DIR = Path(__file__).resolve().parent
+HISTORY_FILE = PROJECT_DIR / "history" / "monitor_history.jsonl"
+OLLAMA_PS_URL = "http://127.0.0.1:11434/api/ps"
+
+RUNNING = True
+from util.alerts import send_ntfy_alerts
+
+
+def handle_stop_signal(signum: int, frame: object) -> None:
+    global RUNNING
+    RUNNING = False
+
+
+def collect_ollama_models() -> list[dict[str, Any]]:
+    try:
+        import urllib.request
+        import urllib.error
+        
+        # Use longer timeout to handle network delays
+        timeout = 10
+        
+        with urllib.request.urlopen(OLLAMA_PS_URL, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+
+        models = payload.get("models", [])
+        if isinstance(models, list):
+            return models
+
+        return []
+
+    except urllib.error.Timeout:
+        # Log and return empty list on timeout
+        print("Ollama API timeout - skipping model collection", file=sys.stderr)
+        return []
+    except Exception as e:
+        print(f"Ollama models collection failed: {e}", file=sys.stderr)
+        return []
+
+
+def collect_system_stats() -> dict[str, Any]:
+    """Collect CPU load, RAM usage, and CPU temperature via /proc."""
+    try:
+        from util.system_stats import get_system_stats
+        s = get_system_stats()
+        return {
+            "cpu_percent": s.cpu_percent,
+            "ram_total": None,
+            "ram_available": None,
+            "ram_used": None,
+            "ram_percent": s.memory_percent,
+            "cpu_temp": s.temp_celsius,
+            "error": None,
+        }
+    except Exception as exc:
+        return {
+            "cpu_percent": None,
+            "ram_total": None,
+            "ram_available": None,
+            "ram_used": None,
+            "ram_percent": None,
+            "cpu_temp": None,
+            "error": f"system_stats_failed: {exc!r}",
+        }
+
+def collect_proxmox_vms() -> list[dict[str, Any]]:
+    """Query Proxmox VMs via API and return CPU usage information."""
+    try:
+        # This is a placeholder implementation - in a real implementation,
+        # you would need to:
+        # 1. Authenticate with Proxmox API
+        # 2. Query the VM list
+        # 3. Get CPU usage for each VM
+        # 4. Return VM data with CPU usage
+        
+        # For now, we'll return an empty list as a placeholder
+        return []
+    except Exception as e:
+        print(f"Proxmox VM collection failed: {e}", file=sys.stderr)
+        return []
+
+def check_proxmox_cpu_usage(vms: list[dict[str, Any]]) -> None:
+    """Check if any VM has CPU usage over 80% and issue warning."""
+    for vm in vms:
+        cpu_percent = vm.get("cpu", 0)
+        if cpu_percent > 80:
+            print(f"⚠️  Warnung: VM {vm.get('name', 'unknown')} CPU usage is {cpu_percent}% (threshold: 80%)", flush=True)
+
+def build_snapshot() -> dict[str, Any]:
+    gpu = collect_gpu_stats()
+    system_stats = collect_system_stats()
+
+    snapshot: dict[str, Any] = {
+        "timestamp": int(time.time()),
+        **gpu,
+        **system_stats,
+        "ollama_models": collect_ollama_models(),
+        "docker": collect_docker_stats(["ollama"]),
+        "proxmox_vms": collect_proxmox_vms(),
+
+--- ai_thermal_guard.py
+#!/usr/bin/env python3
+"""
+ai_thermal_guard.py
+
+Lokaler Schutzmonitor für AMD-GPU + Ollama.
+Ziel: Nicht erst auf Hardware-Notabschaltung warten, sondern bei harter Dauerlast
+kontrolliert warnen, Modell entladen und Cooldown erzwingen.
+
+Start:
+  python3 ai_thermal_guard.py --once --dry-run
+  python3 ai_thermal_guard.py --interval 10
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime as dt
+import glob
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+
+BASE_DIR = Path("/mnt/ai-bulk/projects/ai-monitor")
+HISTORY_FILE = BASE_DIR / "history" / "thermal_guard.jsonl"
+STATE_FILE = BASE_DIR / "state" / "thermal_guard_state.json"
+
+
+@dataclasses.dataclass
+class GpuStats:
+    ok: bool
+    source: str = "sysfs"
+    error: Optional[str] = None
+    card: Optional[str] = None
+    edge_c: Optional[float] = None
+    hotspot_c: Optional[float] = None
+    mem_c: Optional[float] = None
+    gpu_use_pct: Optional[float] = None
+    power_w: Optional[float] = None
+    power_cap_w: Optional[float] = None
+    fan_rpm: Optional[int] = None
+    fan_pct: Optional[float] = None
+    vram_used_mb: Optional[int] = None
+    vram_total_mb: Optional[int] = None
+
+    @property
+    def vram_ratio(self) -> Optional[float]:
+        if self.vram_used_mb is None or not self.vram_total_mb:
+            return None
+        return self.vram_used_mb / self.vram_total_mb
+
+    @property
+    def power_ratio(self) -> Optional[float]:
+        if self.power_w is None or not self.power_cap_w:
+            return None
+        return self.power_w / self.power_cap_w
+
+
+@dataclasses.dataclass
+class OllamaModel:
+    name: str
+    size_mb: Optional[int] = None
+    size_vram_mb: Optional[int] = None
+    expires_at: Optional[str] = None
+
+    @property
+    def cpu_offload_suspected(self) -> Optional[bool]:
+        if self.size_mb is None or self.size_vram_mb is None:
+            return None
+        return self.size_vram_mb + 512 < self.size_mb
+
+
+@dataclasses.dataclass
+class Decision:
+    state: str
+    load_state: str
+    action: str
+    reason: str
+    should_warn: bool = False
+    should_unload: bool = False
+    should_stop_ollama: bool = False
+
+
+def now_iso() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def ensure_dirs() -> None:
+    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+
+def read_text(path: Path) -> Optional[str]:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+
+
+def read_int(path: Path) -> Optional[int]:
+    txt = read_text(path)
+    if txt is None or txt == "":
+        return None
+    try:
+        return int(txt)
+    except ValueError:
+        return None
+
+
+def read_float_scaled(path: Path, scale: float) -> Optional[float]:
+    val = read_int(path)
+    if val is None:
+        return None
+
+--- amd_smi_monitor.py
+#!/usr/bin/env python3
+
+import subprocess
+import json
+import argparse
+from datetime import datetime
+from typing import Dict, Any
+import sys
+
+class AmdSmiMonitor:
+    def __init__(self, gpu_id: int = 0, rocm_smi_path: str = "/opt/rocm/bin/rocm-smi"):
+        self.gpu_id = gpu_id
+        self.rocm_smi_path = rocm_smi_path
+        
+    def _create_error_metrics(self, error_msg: str) -> Dict[str, Any]:
+        return {
+            "timestamp": datetime.now().isoformat(),
+            "gpu_id": self.gpu_id,
+            "metrics": {
+                "error": error_msg,
+                "status": "error"
+            }
+        }
+        
+    def get_gpu_metrics(self) -> Dict[str, Any]:
+        """Holt die GPU-Metriken mit amd-smi"""
+        try:
+            # Führe den Befehl aus, um alle Metriken abzurufen
+            cmd = [
+                self.rocm_smi_path,
+                'metric',
+                '-g', str(self.gpu_id),
+                '--json'
+            ]
+            
+            # Prüfe zuerst, ob der Befehl existiert
+            try:
+                subprocess.run(['which', self.rocm_smi_path], check=True, capture_output=True)
+            except subprocess.CalledProcessError:
+                error_msg = f"rocm-smi-Befehl nicht gefunden: {self.rocm_smi_path}"
+                print(f"Fehler: {error_msg}")
+                return self._create_error_metrics(error_msg)
+            
+            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            
+            # Parse die JSON-Ausgabe
+            data = json.loads(result.stdout)
+            
+            # Transformiere die Daten für bessere Verarbeitung
+            metrics = {
+                'timestamp': datetime.now().isoformat(),
+                'gpu_id': self.gpu_id,
+                'metrics': {}
+            }
+            
+            # Prüfe, ob die Ausgabe gültig ist
+            if not data or 'gpu_data' not in data:
+                error_msg = "Ungültige oder leere JSON-Ausgabe von amd-smi"
+                print(f"Fehler: {error_msg}")
+                return self._create_error_metrics(error_msg)
+            
+            # Verarbeite die Datenstruktur, die von amd-smi zurückgegeben wird
+            if 'gpu_data' in data and len(data['gpu_data']) > 0:
+                gpu_info = data['gpu_data'][0]
+                
+                # Speicherauslastung
+                if 'mem_usage' in gpu_info:
+                    mem_info = gpu_info['mem_usage']
+                    metrics['metrics']['memory'] = {
+                        'total_vram': mem_info.get('total_vram', {}).get('value'),
+                        'used_vram': mem_info.get('used_vram', {}).get('value'),
+                        'free_vram': mem_info.get('free_vram', {}).get('value'),
+                        'used_percentage': round((mem_info.get('used_vram', {}).get('value', 0) / 
+                                                mem_info.get('total_vram', {}).get('value', 1)) * 100, 2)
+                    }
+                
+                # Leistung
+                if 'power' in gpu_info:
+                    power_info = gpu_info['power']
+                    metrics['metrics']['power'] = {
+                        'socket_power': power_info.get('socket_power', {}).get('value'),
+                        'throttle_status': power_info.get('throttle_status')
+                    }
+                
+                # Temperatur
+                if 'temperature' in gpu_info:
+                    temp_info = gpu_info['temperature']
+                    metrics['metrics']['temperature'] = {
+                        'edge': temp_info.get('edge', {}).get('value'),
+                        'hotspot': temp_info.get('hotspot', {}).get('value'),
+                        'mem': temp_info.get('mem', {}).get('value')
+                    }
+                
+                # Frequenzen
+                if 'clock' in gpu_info:
+                    clock_info = gpu_info['clock']
+                    gfx_clk = clock_info.get('gfx_0', {}).get('clk', {}).get('value')
+                    mem_clk = clock_info.get('mem_0', {}).get('clk', {}).get('value')
+                    metrics['metrics']['clock'] = {
+                        'gfx_clock': gfx_clk,
+                        'memory_clock': mem_clk
+                    }
+                
+                # Usage
+                if 'usage' in gpu_info:
+                    usage_info = gpu_info['usage']
+                    metrics['metrics']['engine'] = {
+                        'gfx_activity': usage_info.get('gfx_activity', {}).get('value'),
+                        'umc_activity': usage_info.get('umc_activity', {}).get('value')
+                    }
+            
+            return metrics
+            
+        except subprocess.CalledProcessError as e:
+            error_msg = f"Fehler bei der Ausführung von amd-smi: {e}"
+            print(f"Fehler: {error_msg}")
+            # Überprüfe, ob der Fehler auf Berechtigungsprobleme zurückzuführen ist
+            if "Permission denied" in str(e) or "permission" in str(e).lower():
+                print("\nWARNUNG: Zugriffsrechte auf GPU fehlen!")
+                print("Bitte führen Sie folgende Befehle aus:")
+
+--- watch_aistack.sh
+tail -f history/monitor_history.jsonl | python3 -c "
+import json, sys
+for line in sys.stdin:
+    d = json.loads(line)
+    print(f'{d[\"timestamp\"]} | {d.get(\"state\",{}).get(\"label\",\"-\")} | gpu={d.get(\"gpu_use\",\"-\")}% | vram={d.get(\"vram_percent\",\"-\")}% | power={d.get(\"power_w\",\"-\")}W | temp={d.get(\"gpu_temp\",\"-\")}°C')
+"
+
+--- WATCH.sh
+echo "=== $(date +%H:%M:%S) ==="
+LC_ALL=C LANG=C /opt/rocm/bin/rocm-smi --showuse --showmemuse --showtemp 2>/dev/null \
+    | grep -E "Temp|GPU use|Memory use" | head
+echo
+echo "--- Ollama (via API) ---"
+curl -s http://localhost:11434/api/ps 2>/dev/null \
+    | jq -r ".models[]? | \"\(.name)  ctx=\(.context_length)  vram=\(.size_vram/1024/1024/1024 | floor)GB\""
+echo
+echo "--- Docker ---"
+docker stats --no-stream --format "{{.Name}}: CPU {{.CPUPerc}} MEM {{.MemUsage}}" \
+    | grep -iE "ollama|ai-monitor"
+echo
+echo "--- Host ---"
+free -h | head -2
+uptime | sed "s/.*load average:/load:/"
+'
+
+--- run-monitor.sh
+#!/usr/bin/env bash
+set -euo pipefail
+cd /mnt/ai-bulk/projects/ai-monitor
+
+# Lade Umgebungsvariablen
+if [ -f ".env" ]; then
+    set -a
+    source .env
+    set +a
+fi
+
+# Aktiviere virtuelle Umgebung, falls vorhanden
+if [ -f ".venv/bin/activate" ]; then
+    source .venv/bin/activate
+fi
+
+echo "Starting AI Monitor..."
+
+# Führe das Monitor-Skript aus
+python3 monitor.py  --interval 20 --quiet
+
+echo "AI Monitor finished."
+
+=== SECRET SAFETY CHECK: ENV FILE NAMES ONLY ===
+./.env
+./.envrc

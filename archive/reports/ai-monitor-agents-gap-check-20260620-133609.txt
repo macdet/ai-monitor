@@ -1,0 +1,56 @@
+=== AI MONITOR AGENTS GAP CHECK ===
+2026-06-20T13:36:09+00:00
+HOST=ai-core-docker
+USER=macdet
+PWD=/mnt/ai-bulk/projects/ai-monitor
+
+=== REQUIRED RULES PRESENT/MISSING ===
+PRESENT: defensive workflow
+7:Arbeite immer defensiv.
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+
+PRESENT: minimal changes
+9:Erst lesen, dann erklären, dann minimal ändern, dann kontrollieren.
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+PRESENT: no auto starts
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+PRESENT: no pulls
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+PRESENT: no upgrades
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+PRESENT: no restarts
+11:Keine großen Umbauten ohne explizite Freigabe. Keine Hintergrundaktionen. Keine automatischen Starts, Pulls, Upgrades oder Neustarts.
+
+MISSING: no root/sudo without approval
+
+PRESENT: no secrets
+55:## Secrets
+57:Keine Secrets ausgeben.
+61:- ntfy Tokens
+63:- `.env` Inhalte
+67:- Bearer Tokens
+
+PRESENT: monitor only
+23:Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+PRESENT: no rebuild ai stack
+23:Dieses Projekt ist nicht der Ort, um den AI-Stack selbst neu zu bauen. Es darf überwachen, prüfen, protokollieren und melden.
+
+=== CURRENT GIT STATUS ===
+ M AGENTS.md
+A  WATCH.sh
+A  docs/fritzbox-flask-phonebook-mvp.mdquick.sh
+M  monitor.py
+A  quick.sh
+A  scripts/render_status.py
+A  src/fritzbox_suite/web/AGENTS.md
+?? AGENTS.md.before-20260601-152646
+?? AGENTS.md.before-20260601-152710
+?? AGENTS.md.before-20260601-152751
+?? RUNBOOK.md
+?? doit
+?? reports/
