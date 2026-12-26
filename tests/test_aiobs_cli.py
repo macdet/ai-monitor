@@ -17,6 +17,11 @@ from src.database.schema import (
 )
 
 
+def _now_z() -> str:
+    """Aktueller UTC-Zeitstempel im 'Z'-Format (innerhalb des Diagnose-Fensters)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 @pytest.fixture
 def runner():
     return CliRunner()
@@ -32,7 +37,7 @@ def db_path(tmp_path):
 def seed(db_path):
     insert_requests(db_path, [{
         "id": 1,
-        "timestamp": "2026-12-09T17:00:00Z",
+        "timestamp": _now_z(),
         "model": "m1",
         "req_path": "/v1/chat/completions",
         "resp_status_code": 200,
@@ -124,7 +129,7 @@ class TestDoctor:
     def test_high_severity_finds_exit_1(self, runner, db_path):
         insert_requests(db_path, [{
             "id": 99,
-            "timestamp": "2026-12-09T17:00:00Z",
+            "timestamp": _now_z(),
             "model": "m1",
             "req_path": "/v1/chat/completions",
             "resp_status_code": 500,
@@ -146,7 +151,7 @@ class TestDoctor:
         insert_requests(db_path, [
             {
                 "id": 99,
-                "timestamp": "2026-12-09T17:00:00Z",
+                "timestamp": _now_z(),
                 "model": "m1",
                 "req_path": "/v1/chat/completions",
                 "resp_status_code": 500,
@@ -157,7 +162,7 @@ class TestDoctor:
             },
             {
                 "id": 98,
-                "timestamp": "2026-12-09T17:01:00Z",
+                "timestamp": _now_z(),
                 "model": "m1",
                 "req_path": "/v1/chat/completions",
                 "resp_status_code": 404,
@@ -268,7 +273,7 @@ class TestReport:
         """Diagnosen sind im JSON-Report enthalten (HIGH zuerst sortiert)."""
         insert_requests(db_path, [{
             "id": 99,
-            "timestamp": "2026-12-09T17:00:00Z",
+            "timestamp": _now_z(),
             "model": "m1",
             "req_path": "/v1/chat/completions",
             "resp_status_code": 500,
