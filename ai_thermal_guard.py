@@ -531,10 +531,11 @@ def print_report(gpu: GpuStats, models: List[OllamaModel], decision: Decision, a
         print("\nDRY-RUN aktiv: Es wurden keine destruktiven Aktionen ausgeführt.")
 
 
-def send_ntfy_alerts(alerts: list[str]) -> bool:
-    """Importiere send_ntfy_alerts aus util.alerts."""
-    from util.alerts import send_ntfy_alerts as send_alerts
-    return send_alerts(alerts)
+def send_ntfy_alerts(alerts: list[str], ntfy_url: Optional[str] = None) -> bool:
+    """Importiere send_ntfy_alerts aus util.alerts (inkl. .env-Laden)."""
+    from util.alerts import load_dotenv, send_ntfy_alerts as send_alerts
+    load_dotenv()
+    return send_alerts(alerts, ntfy_url=ntfy_url)
 
 
 def maybe_notify_ntfy(decision: Decision, gpu: GpuStats, args: argparse.Namespace) -> None:
@@ -552,8 +553,9 @@ def maybe_notify_ntfy(decision: Decision, gpu: GpuStats, args: argparse.Namespac
         print(f"DRY-RUN: würde ntfy senden: {msg}")
         return
 
-    # Verwende den zentralen ntfy-Sender
-    success = send_ntfy_alerts([msg])
+    # Verwende den zentralen ntfy-Sender (--ntfy-url wird durchgereicht;
+    # ohne Angabe greifen NTFY_* aus Umgebung/.env bzw. die Defaults).
+    success = send_ntfy_alerts([msg], ntfy_url=getattr(args, "ntfy_url", None))
     if not success:
         print("⚠️  WARN: ntfy Versand fehlgeschlagen", file=sys.stderr)
 
@@ -613,7 +615,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--interval", type=float, default=10.0, help="Messintervall in Sekunden")
     p.add_argument("--dry-run", action="store_true", help="Keine Aktionen ausführen, nur anzeigen")
     p.add_argument("--allow-stop-container", action="store_true", help="Bei EMERGENCY Docker-Container ollama stoppen")
-    p.add_argument("--ntfy-url", default=os.environ.get("AI_MONITOR_NTFY_URL"), help="Optionaler ntfy Topic URL")
+    p.add_argument("--ntfy-url", default=os.environ.get("AI_MONITOR_NTFY_URL") or os.environ.get("NTFY_URL"), help="Optionale ntfy-URL (Basis- oder Topic-URL; Default: AI_MONITOR_NTFY_URL/NTFY_URL aus Umgebung/.env)")
 
     p.add_argument("--warm-hotspot", type=float, default=80.0)
     p.add_argument("--warm-mem", type=float, default=80.0)
@@ -645,6 +647,12 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    # .env vor parse_args laden, damit Defaults (z. B. --ntfy-url) greifen.
+    try:
+        from util.alerts import load_dotenv
+        load_dotenv()
+    except Exception:
+        pass
     args = parse_args()
 
     if args.once:
